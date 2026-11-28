@@ -59,8 +59,9 @@ checklist at the end. Ask the user only what the scene can't tell you (marked **
 | 0 | Inspect | `bpr_inspect.run()` | source exporter guess, units, thin axis, layer heights, materials |
 | 1 | Import (if needed) | `bpr_import.import_file(path, split="loose")` | OBJ/FBX/GLB/STL/STEP/pcb3d; splits merged CAD bodies |
 | 2 | Normalise | `bpr_normalize.run(kind="pcb"\|"product", front="-Y")` | metres, Z-up, grounded, origins centred, `PRODUCT_ROOT` |
+| 2b | **Fix normals** | `bpr_normals.fix_normals(target)` (dry run: `report_normals()`) | always, before any shading — enclosures right after normalise; PCBs right after `bpr_pcb.classify()` (single-sided layers are oriented by their side tag) |
 | 3 | Identify front | `bpr_camera.orientation_sheet(path)` → look → `bpr_camera.set_front("+Y")` | **ASK** if ambiguous |
-| 4a | PCB | `bpr_pcb.classify()` → `assign_materials()` → `fix_layer_stack()` → `add_solder()` → `organize()` | `references/pcb.md` |
+| 4a | PCB | `bpr_pcb.classify()` → `bpr_normals.fix_normals()` → `assign_materials()` → `fix_layer_stack()` → `add_solder()` → `organize()` | `references/pcb.md` |
 | 4b | Enclosure | `bpr_import.name_parts()` → `separate_coplanar()` → `bpr_materials.assign_from_source_names(objs, process=…)` | `references/materials.md`; **ASK** moulded vs printed, colours/finishes; show the part-name table and rename what the heuristics got wrong |
 | 5 | Camera | `bpr_camera.create("hero_34", aspect="4:5")` | `references/camera.md` |
 | 6 | Studio | `bpr_studio.build("soft_highkey")` | after the camera (lights are placed camera-relative); `references/lighting.md` |
@@ -105,6 +106,12 @@ Never copy a reference's logo, text or a recognisable branded product into the r
 ## Things that silently ruin product renders (and the fix built into the scripts)
 
 - **Wrong scale** → DOF, SSS, texture grain and light falloff all wrong. Normalise to metres.
+- **Inverted / mixed normals** (whole bodies inside-out, random triangle winding — Altium OBJ
+  flips about half of each body's faces —, mirrored parts) → Cycles still draws them, but
+  Fresnel, coat, transmission, SSS, bevel and bump all invert: white plastic goes grey, glass and
+  the translucent mask misbehave. `bpr_normals.fix_normals` makes each shell consistent and
+  outward (closed shells by signed volume, open plates by context) and clears stale custom
+  normals; `bpr_normalize` already re-winds objects baked with a mirroring transform.
 - **Coplanar faces** (EDA mask plane vs component bottoms/silk; logo letters, icons, LED
   diffusers flush with a housing face) → black stripes that change per sample.
   `bpr_pcb.fix_layer_stack` and `bpr_import.separate_coplanar` lift by µm along the face normal.

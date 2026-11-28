@@ -7,7 +7,7 @@ It turns a raw CAD/EDA export (Altium/KiCad/Fusion OBJ, STEP, GLB, `.pcb3d`) int
 that looks photographed:
 
 - **Import & cleanup** — real-world scale (metres), Z-up, grounded, parts split and named,
-  coplanar faces separated (no more black z-fighting lines), Altium objects classified and joined
+  face normals repaired (inside-out bodies, mixed winding, mirrored parts), coplanar faces separated (no more black z-fighting lines), Altium objects classified and joined
   into tidy collections.
 - **PCB shading** — semi-translucent LPI solder mask (traces show through), ENIG/HASL/OSP/silver
   finishes, silkscreen, FR4 edge with glass weave, generated solder fillets, component families
@@ -98,7 +98,9 @@ import bpr_inspect, bpr_normalize, bpr_pcb, bpr_camera, bpr_studio, bpr_render
 
 bpr_inspect.run()                                  # read-only report
 bpr_normalize.run(kind="pcb")                      # metres, Z-up, grounded
-bpr_pcb.classify(); bpr_pcb.assign_materials(finish="ENIG", mask="green")
+bpr_pcb.classify()
+import bpr_normals; bpr_normals.fix_normals()     # orient every shell outward before shading
+bpr_pcb.assign_materials(finish="ENIG", mask="green")
 bpr_pcb.fix_layer_stack(); bpr_pcb.add_solder(); bpr_pcb.organize()
 bpr_camera.create("high_34")
 bpr_studio.build("pcb_hero")

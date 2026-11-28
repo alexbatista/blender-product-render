@@ -3,6 +3,13 @@
 All shaders live in `scripts/bpr_materials.py`, use Object coordinates in metres (requires
 unit-scale objects — run `bpr_normalize` first) and include a Bevel node for CAD edges.
 
+## Before shading: normals
+
+Run `bpr_normals.fix_normals("ENCLOSURE")` (or `report_normals()` first to see what would
+change). Inverted bodies are invisible in Workbench but break SSS (white plastic turns dark),
+transmission (light pipes/windows), coat and bevel. On the Florence case one body had 472
+faces wound inward.
+
 ## Ask before shading an enclosure
 
 1. **Process** — injection-moulded (VDI texture), FDM print (layer lines), SLA resin, machined

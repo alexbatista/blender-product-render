@@ -63,6 +63,15 @@ The table returned by `classify()` (`component_material_families`) should be sho
 when colours are ambiguous; override with `o["bpr_family"] = "metal_nickel"` before
 `assign_materials`. The Quectel/SIM-type modules with image labels are preserved.
 
+## Normals (run right after classify)
+
+Altium OBJ bodies arrive with inconsistent triangle winding (on the Florence board ~3.6k of
+4.6k objects, ~400k faces, including half of every core and pour). Cycles renders them, but the
+mask's Fresnel/translucency, FR4 SSS and solder gloss evaluate from the wrong side. Run
+`bpr_normals.fix_normals()` after `classify()`: closed shells are oriented outward by signed
+volume; the zero-thickness mask and silk planes (open shells) are oriented away from the board
+using their T/B side tag. Takes ~4 s for the whole board.
+
 ## Layer stack fix (the black lines)
 
 Coincident faces make Cycles pick a different surface per sample → black/stripy lines.

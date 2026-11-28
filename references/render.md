@@ -46,6 +46,7 @@ Clean up the `_bpr_job_*` files when done. Use the same approach (subprocess wit
 |---|---|
 | Fireflies | clamp indirect 4–8, raise light size, avoid tiny bright emitters |
 | Blotchy translucent parts | more samples or `hero`; transmission bounces ≥ 12 |
+| White plastic looks grey/dirty, glass or mask behaves oddly, dark smudges at edges | inverted normals or stale custom normals → `bpr_normals.fix_normals()` |
 | Black/stripy lines | coplanar faces (see pcb.md); also check clip_start (camera `clip_start` ≈ L/200) |
 | Banding in dark gradients | 16-bit PNG or EXR; add 0.5 % noise in post |
 | Denoiser smears texture | render more samples, or denoise with albedo+normal (default) |

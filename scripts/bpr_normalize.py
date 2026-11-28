@@ -78,7 +78,14 @@ def run(target=None, kind="auto", unit="auto", up_axis="auto", top_sign="auto",
     for o in objs:
         mw = o.matrix_world.copy()
         o.parent = None
-        o.data.transform(M @ mw)
+        T = M @ mw
+        o.data.transform(T)
+        if T.determinant() < 0:
+            # baking a mirroring transform reverses winding → normals would point inward
+            import bmesh
+            bm = bmesh.new(); bm.from_mesh(o.data)
+            bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+            bm.to_mesh(o.data); bm.free()
         o.matrix_world = Matrix.Identity(4)
         o.data.update()
 
