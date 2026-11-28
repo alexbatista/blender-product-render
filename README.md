@@ -43,13 +43,17 @@ blender-product-render/
 ├── scripts/          # bpy modules (bpr_*.py) Claude runs inside Blender
 ├── references/       # deeper docs Claude loads on demand (mesh prep, PCB, materials, lighting, camera,
 │                     #   animation, render, Blender 5 notes, visual language, reference index)
+├── assets/
+│   └── PCB Materials/  # bundled Blender asset library (158 materials) — installed into Blender
 └── evals/            # test prompts + graders (input files not included)
 ```
 
 ## Installation
 
-The skill needs two things: Claude has to **see the skill** (SKILL.md + references), and
-**Blender has to reach the `scripts/` folder** (it imports the modules from disk).
+The skill needs three things: Claude has to **see the skill** (SKILL.md + references),
+**Blender has to reach the `scripts/` folder** (it imports the modules from disk), and the
+**material library** in `assets/PCB Materials/` has to be installed into Blender. The last
+step is automatic (see *Material library* below), or run it yourself right after installing.
 
 ### Requirements
 
@@ -82,13 +86,35 @@ studio"*, *"make a turntable of the case"* or *"match this reference image"*. Up
    The ZIP must contain the folder **`blender-product-render/`** at its root (the folder name
    must match the skill name) — rename `blender-product-render-main` if GitHub added a suffix.
 2. In Claude go to **Customize → Skills**, click **+** and upload the ZIP.
-3. Make sure Blender can import the scripts: keep a copy of this repository on the computer
-   that runs Blender and tell Claude where it is the first time (or edit the path in the
+3. Make sure Blender can import the scripts and the library: keep a copy of this repository
+   (including `assets/`) on the computer that runs Blender and tell Claude where it is the
+   first time (or edit the path in the
    *"Where the scripts run"* section of `SKILL.md`). When Claude works from the cloud, it can
    also send the `scripts/` folder to your computer itself, as described in `SKILL.md`.
 
 See Anthropic's guides: [Use skills in Claude](https://support.claude.com/en/articles/12512180-use-skills-in-claude)
 and [How to create custom skills](https://support.claude.com/en/articles/12512198).
+
+### Material library (installed into Blender)
+
+The skill ships the **PCB Materials** asset library (PCB, component and enclosure materials;
+the primary source of materials for shading). It is installed to Blender's standard user
+folder — `<Documents>/Blender/Asset Libraries/PCB Materials/`, next to Blender's default
+*User Library* (`<Documents>/Blender/Assets`) and independent of the Blender version — and
+registered in **Preferences → File Paths → Asset Libraries** as *PCB Materials*.
+
+- **Automatically**: the first time the skill asks Blender for a material it checks the library
+  and installs or updates it (older copies are kept in `_backup/`).
+- **By hand, right after installing the skill** (recommended for Option A):
+
+  ```bash
+  blender --background --python ~/.claude/skills/blender-product-render/scripts/install_library.py
+  # Windows: blender.exe --background --python "%USERPROFILE%\.claude\skills\blender-product-render\scripts\install_library.py"
+  ```
+
+  or inside Blender's Python console: `exec(open(r"<skill>/scripts/install_library.py").read())`.
+- Check it with `bpr_library.status()`; it also appears in Blender's Asset Browser with its
+  catalogue tree (PCB / Components / Enclosure).
 
 ### Option C — Claude API / Agent SDK
 

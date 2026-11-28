@@ -599,3 +599,24 @@ def organize(target=None, join=True, product_name="PCB"):
             for i, o in enumerate(lst):
                 o.name = f"{name}_{i:03d}" if len(lst) > 1 else name
     return U.report(joined=joined, collections=[c.name for c in root_coll.children_recursive])
+
+
+# ------------------------------------------------------------------ material library
+
+def _library_first(key_of, builder):
+    """Wrap a board-material builder so the library version of the same key is used when the
+    "PCB Materials" asset library is installed; the procedural builder is the fallback."""
+    def wrapped(*args, **kwargs):
+        import bpr_materials
+        m = bpr_materials._lib(key_of(*args, **kwargs))
+        return m if m is not None else builder(*args, **kwargs)
+    wrapped.__name__, wrapped.__doc__ = builder.__name__, builder.__doc__
+    return wrapped
+
+
+mask_material = _library_first(lambda color="green", finish="glossy": f"pcb_mask:{color}:{finish}", mask_material)
+finish_material = _library_first(lambda finish="ENIG": f"pcb_finish:{finish}", finish_material)
+silk_material = _library_first(lambda color="white": f"pcb_silk:{color}", silk_material)
+copper_etched_material = _library_first(lambda: "pcb_copper_undermask", copper_etched_material)
+fr4_material = _library_first(lambda: "pcb_fr4", fr4_material)
+solder_material = _library_first(lambda: "pcb_solder", solder_material)

@@ -381,11 +381,66 @@ def metal(name, kind="aluminum", finish="bead_blast", anodize=None, brush="radia
     return mat
 
 
+# ------------------------------------------------------------------ material library
+
+# When the "PCB Materials" asset library is installed (see bpr_library), builders that have a
+# library key return the library material instead of building one. False forces procedural.
+USE_LIBRARY = True
+
+
+def _lib(key):
+    """Library material for `key`, or None (library off, missing, or key not in it)."""
+    if not USE_LIBRARY:
+        return None
+    try:
+        import bpr_library
+        return bpr_library.get(key)
+    except Exception:
+        return None
+
+
+# Last library decision per material request, for the reports shown to the user.
+LAST_PICK = {}
+
+
+def _lib_or_build(build, color=None, max_de=6.0, **criteria):
+    """Library-first shading: the closest *adequate* library material, else build one.
+
+    Adequate = passes the hard filters (kind, process, finish/texture) and its base colour is
+    within `max_de` CIE76 ΔE of the requested colour (≈2 just noticeable, ≈5 clearly different
+    side by side). Keeping the library as the primary source is what makes renders of different
+    products share one look; the procedural builder is the fallback for colours or finishes the
+    library does not have. The decision is stored on the material (`bpr_source`) and in LAST_PICK.
+    """
+    hit = None
+    if USE_LIBRARY:
+        try:
+            import bpr_library
+            hit = bpr_library.match(color=color, max_de=max_de, **criteria)
+            m = bpr_library.get(hit["key"]) if hit else None
+        except Exception:
+            hit, m = None, None
+        if m is not None:
+            LAST_PICK.clear(); LAST_PICK.update(source="library", key=hit["key"], de=hit["de"])
+            return m
+    m = build()
+    m["bpr_source"] = "built"
+    LAST_PICK.clear(); LAST_PICK.update(source="built", key=None, de=None)
+    return m
+
+
 # ------------------------------------------------------------------ electronic components
 
 def component_material(family, color=None):
-    """Materials for PCB component bodies, keyed by the families bpr_pcb.classify assigns."""
+    """Materials for PCB component bodies, keyed by the families bpr_pcb.classify assigns.
+
+    Colour-independent families come from the material library when it is installed
+    (key cmp:<family>); colour-dependent ones (colored_plastic, led_lens) are always built."""
     c = color
+    if family not in ("colored_plastic", "led_lens", "keep"):
+        lm = _lib(f"cmp:{family}")
+        if lm is not None:
+            return lm
     if family == "epoxy_black":         # IC mould compound: matte, faint micro grain
         return plastic("CMP_epoxy_black", "#0B0B0C", finish="vdi24", sss=0.0, bevel_mm=0.05)
     if family == "plastic_dark":        # black PA/LCP connector housings
@@ -403,10 +458,19 @@ def component_material(family, color=None):
     if family == "gold":
         return metal("CMP_gold", "gold", finish="satin", bevel_mm=0.02)
     if family == "led_lens":
-        return translucent_plastic("CMP_led_lens", c or "#FFFFFF", frost=0.15, bevel_mm=0.02)
+        if c is None:
+            lm = _lib("cmp:led_lens")
+            if lm is not None:
+                return lm
+        return _lib_or_build(lambda: translucent_plastic("CMP_led_lens", c or "#FFFFFF", frost=0.15, bevel_mm=0.02),
+                             color=_color(c) if c is not None else None, prefix="cmp:", tags_any=("led",),
+                             max_de=8.0)
     if family == "colored_plastic":
         hexname = "%02X%02X%02X" % tuple(int(255 * max(0, min(1, x)) ** (1 / 2.2)) for x in (c or (0.5, 0.5, 0.5))[:3])
-        return plastic(f"CMP_plastic_{hexname}", c or (0.5, 0.5, 0.5, 1), finish="satin", bevel_mm=0.05)
+        return _lib_or_build(lambda: plastic(f"CMP_plastic_{hexname}", c or (0.5, 0.5, 0.5, 1), finish="satin", bevel_mm=0.05),
+                             color=c or (0.5, 0.5, 0.5, 1), prefix="cmp:", catalog="Components/",
+                             tags_any=("component", "connector", "passive", "project-tuned", "nylon", "lcp"),
+                             max_de=5.0)
     if family == "keep":
         return None
     return plastic("CMP_generic", c or "#808080", finish="satin", bevel_mm=0.05)
@@ -461,57 +525,74 @@ def _color_from_name(name, color):
     return color
 
 
-def material_for_source(name, color, process="injection"):
-    """Pick a library material from a CAD appearance name (Fusion, SolidWorks, Onshape...).
+def material_for_source(name, color, process="injection", fdm_axis="Z"):
+    """Material for a CAD appearance name (Fusion, SolidWorks, Onshape...): library first.
 
-    process: how the *plastic* parts are made — 'injection' (VDI textures), 'fdm' (layer lines)
-    or 'sla'. CAD appearance names rarely say this, so ask the user; it changes the look a lot.
+    The name and process decide the *kind* (injection VDI texture, FDM, SLA, translucent,
+    clear, rubber, silicone, soft-touch, paint, metal + finish); the library is searched for an
+    adequate material of that kind and colour (see _lib_or_build), and the procedural builder
+    is used only when none qualifies. process: how the *plastic* parts are made — 'injection'
+    (VDI textures), 'fdm' (layer lines) or 'sla'. CAD names rarely say this, so ask the user.
+    fdm_axis: build direction of the layer lines; library FDM materials are layered along Z, so
+    any other axis is built procedurally.
     """
+    import re
     color = _color_from_name(name, color)
+    col = _color(color)
     n = name.lower().replace("_", " ")
     tag = "SRC_" + "".join(ch if ch.isalnum() else "_" for ch in name)[:40]
+    L = _lib_or_build
     if any(k in n for k in ("translucent", "frosted", "diffuser", "light pipe")):
-        return translucent_plastic(tag, color, frost=0.5)
+        return L(lambda: translucent_plastic(tag, color, frost=0.5), col, 10.0,
+                 prefix="enc:", catalog="Enclosure/Frosted")
     if any(k in n for k in ("transparent", "clear", "glass")):
-        return glass(tag, color)
+        return L(lambda: glass(tag, color), col, 10.0, prefix="enc:", catalog="Enclosure/Clear")
     if "rubber" in n or "tpu" in n or "elastomer" in n:
-        return rubber(tag, color)
+        return L(lambda: rubber(tag, color), col, 8.0, prefix="enc:", tags_any=("rubber", "tpu", "epdm"))
     if "silicone" in n:
-        return silicone(tag, color)
+        return L(lambda: silicone(tag, color), col, 8.0, prefix="enc:", tags_any=("silicone",))
     if "anodized" in n or "anodised" in n:
-        return metal(tag, "aluminum", "bead_blast", anodize=color)
+        return L(lambda: metal(tag, "aluminum", "bead_blast", anodize=color), col, 8.0, key_prefix="enc:alu_anod")
     if "aluminum" in n or "aluminium" in n:
-        return metal(tag, "aluminum", "brushed" if "brushed" in n else ("polished" if "polished" in n else "bead_blast"))
+        fin = "brushed" if "brushed" in n else ("polished" if "polished" in n else "bead_blast")
+        return L(lambda: metal(tag, "aluminum", fin), None, key_prefix="enc:alu_",
+                 tags_all=("metal", "aluminum", fin), exclude=("legacy:", "enc:alu_anod"))
     if "stainless" in n:
-        return metal(tag, "stainless", "satin")
+        return L(lambda: metal(tag, "stainless", "satin"), None, key_prefix="enc:ss_", tags_any=("brushed", "satin"))
     if "steel" in n or "metal" in n or "zinc" in n:
-        return metal(tag, "steel", "polished" if ("polished" in n or "chrome" in n) else "satin")
+        fin = "polished" if ("polished" in n or "chrome" in n) else "satin"
+        return L(lambda: metal(tag, "steel", fin), None, prefix="enc:",
+                 tags_all=("metal",), tags_any=("chrome",) if fin == "polished" else ("stainless", "steel"))
     for k in ("chrome", "brass", "copper", "gold", "nickel", "titanium"):
         if k in n:
-            return metal(tag, k, "polished" if k == "chrome" else "satin")
-    import re
+            return L(lambda k=k: metal(tag, k, "polished" if k == "chrome" else "satin"), None,
+                     prefix="enc:", tags_all=("metal", k))
     if process == "fdm" or re.search(r"\b(pla|petg|fdm|3d print\w*|asa)\b", n):
-        return fdm_print(tag, color)
+        if fdm_axis != "Z":
+            m = fdm_print(tag, color, axis=fdm_axis); m["bpr_source"] = "built"
+            return m
+        return L(lambda: fdm_print(tag, color), col, 6.0, prefix="enc:", tags_any=("fdm",))
     if process == "sla":
-        return resin_sla(tag, color)
+        return L(lambda: resin_sla(tag, color), col, 6.0, prefix="enc:", tags_any=("sla",))
     if "paint" in n or "powder" in n:
-        return paint(tag, color, gloss=0.8 if "gloss" in n else 0.2)
-    if process == "fdm" and "plastic" in n:
-        return fdm_print(tag, color)
+        return L(lambda: paint(tag, color, gloss=0.8 if "gloss" in n else 0.2), col, 6.0,
+                 prefix="enc:", tags_any=("powder coat",))
     if "glossy" in n or "polished" in n:
-        return plastic(tag, color, "glossy")
+        return L(lambda: plastic(tag, color, "glossy"), col, 6.0, prefix="enc:",
+                 tags_any=("glossy", "polished"), exclude=("legacy:", "enc:pmma", "enc:pc_clear"))
     if "soft" in n:
-        return soft_touch(tag, color)
+        return L(lambda: soft_touch(tag, color), col, 6.0, prefix="enc:", tags_any=("soft-touch",))
     if "textured" in n or "rough" in n:
-        return plastic(tag, color, "vdi36")
-    return plastic(tag, color, "vdi30")
+        return L(lambda: plastic(tag, color, "vdi36"), col, 6.0, prefix="enc:", finish="vdi36")
+    return L(lambda: plastic(tag, color, "vdi30"), col, 6.0, prefix="enc:", finish="vdi30")
 
 
 def assign_from_source_names(objects, overrides=None, process="injection", inlay="ink"):
     """Replace every material on `objects` by a library material chosen from its name.
 
     overrides: {source_material_name: callable(color)->Material or Material}
-    Returns the mapping table so it can be shown to the user for confirmation.
+    Returns the mapping table (source name, material, family, where it came from: "library
+    <key> (ΔE …)" or "built") so it can be shown to the user for confirmation.
     """
     overrides = overrides or {}
     table, cache = [], {}
@@ -519,13 +600,15 @@ def assign_from_source_names(objects, overrides=None, process="injection", inlay
     # housing's metal; satin metal vanishes against white plastic under soft light, so default
     # to dark ink (Alex's choice for Florence). inlay="source" keeps the CAD appearance.
     if inlay != "source":
-        ink_mat = ink("SRC_inlay_ink", inlay if isinstance(inlay, str) and inlay.startswith("#") else "#2B2B2C")
+        ink_hex = inlay if isinstance(inlay, str) and inlay.startswith("#") else "#2B2B2C"
+        ink_mat = _lib_or_build(lambda: ink("SRC_inlay_ink", ink_hex), _color(ink_hex), 6.0,
+                                prefix="enc:", tags_any=("ink",))
         for o in objects:
             if o.name.startswith("INLAY"):
                 for slot in o.material_slots:
                     slot.material = ink_mat
         if any(o.name.startswith("INLAY") for o in objects):
-            table.append(("INLAY_* parts", ink_mat.name, "ink"))
+            table.append(("INLAY_* parts", ink_mat.name, "ink", ink_mat.get("bpr_source", "")))
     for o in objects:
         for slot in o.material_slots:
             src = slot.material
@@ -541,6 +624,9 @@ def assign_from_source_names(objects, overrides=None, process="injection", inlay
                 else:
                     new = material_for_source(src.name, col, process)
                 cache[src.name] = new
-                table.append((src.name, new.name, new.get("bpr_family", "")))
+                pick = dict(LAST_PICK) if not ov else {"source": "override"}
+                src_txt = (f"library {pick['key']} (ΔE {pick['de']})" if pick.get("source") == "library"
+                           else pick.get("source", new.get("bpr_source", "")))
+                table.append((src.name, new.name, new.get("bpr_family", ""), src_txt))
             slot.material = cache[src.name]
     return table

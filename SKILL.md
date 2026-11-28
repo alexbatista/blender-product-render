@@ -31,10 +31,12 @@ import bpr_inspect; importlib.reload(bpr_inspect); result = bpr_inspect.run()
   scripts bundled with this skill lack a module this file mentions (e.g. `bpr_mesh`,
   `bpr_normals`, `bpr_reference`, `bpr_zfight`, `bpr_parts`), use the workstation folder or the repo.
 - Skill folder on the same machine as Blender (Claude Code locally): use the skill's own path.
-- Skill in a cloud session, Blender on the user's computer (Cowork): zip `scripts/`, send it with
-  SendUserFile, write it to a folder on the device with device_commit_files, extract it there
-  with `zipfile` from execute_blender_code, then use that folder. Do this once per session and
-  again after you edit a script.
+- Skill in a cloud session, Blender on the user's computer (Cowork): zip `scripts/` **and
+  `assets/`**, send it with SendUserFile, write it to a folder on the device with
+  device_commit_files, extract it there with `zipfile` from execute_blender_code, then use that
+  folder (the material library installs from its `assets/`). Do this once per session and again
+  after you edit a script. Never extract over a folder someone else may be editing: compare
+  first, write only the files you changed.
 - No Blender reachable (or for evals): `pip install bpy==<user's version>` in a venv and run the
   same modules headless (CPU only, keep previews small).
 
@@ -60,7 +62,7 @@ checklist at the end. Ask the user only what the scene can't tell you (marked **
 
 | # | Stage | Call | Details |
 |---|-------|------|---------|
-| 0 | Inspect | `bpr_inspect.run()` | source exporter guess, units, thin axis, layer heights, materials |
+| 0 | Inspect | `bpr_inspect.run()` + `bpr_library.status()` | source exporter guess, units, thin axis, layer heights, materials; material library installed and up to date (`ensure_installed()` if not) |
 | 1 | Import (if needed) | `bpr_import.import_file(path, split="loose")` | OBJ/FBX/GLB/STL/STEP/pcb3d; splits merged CAD bodies |
 | 2 | Normalise | `bpr_normalize.run(kind="pcb"\|"product", front="-Y")` | metres, Z-up, grounded, origins centred, `PRODUCT_ROOT` |
 | 2b | **Mesh check** | `bpr_mesh.analyze(target)` | read-only: slivers, unwelded seams, degenerate/loose geometry, non-manifold, ngons + a per-object smoothing plan; tell the user what was found; `references/mesh.md` |
@@ -81,6 +83,30 @@ checklist at the end. Ask the user only what the scene can't tell you (marked **
 Order inside 4a matters: materials are assigned per object before joining (joins keep per-face
 materials) and solder is built from individual pads. Re-running a stage on an already processed
 scene is not supported for `normalize`/`organize` — re-import instead.
+
+### Material library (PCB Materials) — primary source for shading
+
+The skill ships a Blender asset library (`assets/PCB Materials/`, 158 materials: masks,
+finishes, silk, substrates, component bodies/metals, enclosure plastics, FDM/SLA, clear and
+frosted, elastomers, metals, inks). It is the **first** source of every material, so all
+renders share one look; a material is built from scratch only when no library material is
+adequate.
+
+- **Install / first run**: `bpr_library.ensure_installed()` copies it to
+  `<Documents>/Blender/Asset Libraries/PCB Materials/` and registers it in Preferences > File
+  Paths > Asset Libraries (Preferences saved). It also runs by itself the first time a material
+  is requested in a session, and updates an older installed copy (backup in `_backup/`). Run
+  `bpr_library.status()` in stage 0 and tell the user if it was installed or updated.
+- **PCB and components**: `bpr_pcb.*_material()` and `bpr_materials.component_material()` fetch
+  the library material with the same key (`pcb_mask:green:glossy`, `cmp:metal_tin`, ...).
+- **Enclosures and colour-dependent parts**: `assign_from_source_names` / `material_for_source`
+  decide the kind (injection + VDI, FDM, SLA, translucent, clear, rubber, metal + finish) and
+  take the closest library material of that kind whose colour is within ΔE 6 (CIE76; whites and
+  blacks compared on hue first) and whose VDI is within ±6; otherwise they build one. The
+  returned table says `library <key> (ΔE …)` or `built` per material — show it to the user.
+- FDM layers along an axis other than Z, unusual colours and custom finishes are built.
+- Pick by hand: `bpr_library.get("enc:abs_white_vdi30")`, browse `bpr_library.list_keys("enc:")`.
+- Keys, catalogues, adequacy rules, rebuilding and re-bundling: `references/material-library.md`.
 
 ### Choosing the look
 
@@ -157,7 +183,8 @@ Florence enclosures default to injection-moulded VDI 30; use FDM when asked.
    product (high-key backdrop ~#E0–E8, dark presets ≤ #1A).
 2. No glare sheets on flat glossy surfaces; no black/stripy lines or corner dots (z-fighting —
    `bpr_zfight.scan()` reports `clean: True`); no fireflies.
-3. Materials read correctly at delivery size: mask green (not white), traces faintly lighter,
+3. Materials come from the library where one is adequate (the assignment table says so) and read
+   correctly at delivery size: mask green (not white), traces faintly lighter,
    gold pads, solder bright, connector pins/feet/tabs metallic (not housing-coloured), plastic
    texture visible only up close.
 4. Framing: product fills ~60–75 % of the frame (hero) with breathing room; focus where intended.
@@ -185,3 +212,5 @@ skill creates is prefixed (`STUDIO_`, `CAM_`, `PCB_`, `CMP_`, `SRC_`) and groupe
   video references.
 - `references/render.md` — Cycles settings, AgX looks, denoise, output formats, background jobs.
 - `references/blender5-notes.md` — API gotchas verified on 5.2 LTS.
+- `references/material-library.md` — the bundled PCB Materials library: install, keys,
+  catalogues, adequacy rules, rebuild and re-bundle

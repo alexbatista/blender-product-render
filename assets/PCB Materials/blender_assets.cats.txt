@@ -1,0 +1,31 @@
+# This is an Asset Catalog Definition file for Blender.
+#
+# Empty lines and lines starting with `#` will be ignored.
+# The first non-ignored line should be the version indicator.
+# Other lines are of the format "UUID:catalog/path/for/assets:simple catalog name"
+
+VERSION 1
+
+8424638f-0f5c-4583-b865-2a694c433d29:PCB Materials:PCB Materials
+50fcf7ff-508e-527b-8475-4eac40c9acc8:PCB Materials/Components:PCB Materials-Components
+cf82ae6f-91ad-5cae-bac6-a84df129c359:PCB Materials/Enclosure:PCB Materials-Enclosure
+26ddaa94-ee0f-52c8-b91a-dbfc3135f7b1:PCB Materials/PCB:PCB Materials-PCB
+713457b2-580d-5770-8805-d98f8f57143c:PCB Materials/PCB/Substrate:PCB Materials-PCB-Substrate
+88273020-bcb6-5a87-9f3d-ea5373a797ee:PCB Materials/PCB/Solder Mask:PCB Materials-PCB-Solder Mask
+8db3a814-9777-5d6c-950d-776ed2b32352:PCB Materials/PCB/Silkscreen:PCB Materials-PCB-Silkscreen
+4355679f-d054-54db-b236-8f8690aad866:PCB Materials/PCB/Copper & Surface Finish:PCB Materials-PCB-Copper & Surface Finish
+bd7cb8fd-43ae-5b54-83b7-b4f15c1a8637:PCB Materials/PCB/Solder:PCB Materials-PCB-Solder
+8fcf7715-8542-5b37-88ff-9b0f9bcff767:PCB Materials/Components/IC Packages:PCB Materials-Components-IC Packages
+9a669304-cf1f-5a30-ae55-be681db44602:PCB Materials/Components/Passives & Discretes:PCB Materials-Components-Passives & Discretes
+0ed5491a-9e63-519b-9412-122e271f3626:PCB Materials/Components/Connector Plastics:PCB Materials-Components-Connector Plastics
+80d0ca33-7a3d-59e3-90dc-a45b82271b63:PCB Materials/Components/Connector & Shield Metals:PCB Materials-Components-Connector & Shield Metals
+49e1b571-9465-5db3-bc4e-9965c9431b41:PCB Materials/Components/LEDs & Optics:PCB Materials-Components-LEDs & Optics
+0f284d41-78f1-590f-b04d-e7d9bff38ae9:PCB Materials/Components/Wire & Leads:PCB Materials-Components-Wire & Leads
+e7e768ea-21ef-5de9-a609-50a2dce98c87:PCB Materials/Enclosure/Injection Plastics (ABS, PC, ASA):PCB Materials-Enclosure-Injection Plastics (ABS, PC, ASA)
+f9693a7b-dec5-5dc7-88dd-a503f66b610f:PCB Materials/Enclosure/Soft-touch & Elastomers:PCB Materials-Enclosure-Soft-touch & Elastomers
+c4d50efa-0f51-574b-82c8-268427acc475:PCB Materials/Enclosure/3D Print:PCB Materials-Enclosure-3D Print
+7d12a5b9-6092-5d2e-bf3d-570f12820459:PCB Materials/Enclosure/Clear (Acrylic, PC, Glass):PCB Materials-Enclosure-Clear (Acrylic, PC, Glass)
+cb52c54b-32a9-53af-b8fa-8db0b15994ce:PCB Materials/Enclosure/Frosted & Diffusers:PCB Materials-Enclosure-Frosted & Diffusers
+d2e7fad1-90a4-5549-adf8-e7dbc4e9ff6c:PCB Materials/Enclosure/Metals:PCB Materials-Enclosure-Metals
+ecc0bd25-9713-545e-b635-ad9ac7765970:PCB Materials/Enclosure/Fasteners & Inserts:PCB Materials-Enclosure-Fasteners & Inserts
+268eac7b-a079-53f0-8cb1-54a56d8fc8be:PCB Materials/Enclosure/Graphics & Labels:PCB Materials-Enclosure-Graphics & Labels

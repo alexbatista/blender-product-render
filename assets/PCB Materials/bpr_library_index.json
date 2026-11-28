@@ -1,0 +1,2287 @@
+{
+ "id": "bpr-pcb-materials",
+ "version": "2026.11.28",
+ "blend": "PCB Materials.blend",
+ "materials": {
+  "enc:abs_black_glossy": {
+   "name": "ABS Black Glossy",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "abs",
+    "black",
+    "glossy",
+    "injection"
+   ],
+   "family": "plastic:glossy",
+   "color": [
+    0.0075,
+    0.0075,
+    0.0075
+   ]
+  },
+  "enc:abs_black_vdi24": {
+   "name": "ABS Black VDI24",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "abs",
+    "black",
+    "vdi24",
+    "injection"
+   ],
+   "family": "plastic:vdi24",
+   "color": [
+    0.0075,
+    0.0075,
+    0.0075
+   ]
+  },
+  "enc:abs_black_vdi30": {
+   "name": "ABS Black VDI30",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "abs",
+    "black",
+    "vdi30",
+    "injection"
+   ],
+   "family": "plastic:vdi30",
+   "color": [
+    0.0075,
+    0.0075,
+    0.0075
+   ]
+  },
+  "enc:abs_black_vdi36": {
+   "name": "ABS Black VDI36",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "abs",
+    "black",
+    "vdi36",
+    "injection"
+   ],
+   "family": "plastic:vdi36",
+   "color": [
+    0.0075,
+    0.0075,
+    0.0075
+   ]
+  },
+  "enc:abs_blue_vdi24": {
+   "name": "ABS Blue VDI24",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "injection",
+    "vdi24"
+   ],
+   "family": "plastic:vdi24",
+   "color": [
+    0.02843,
+    0.10946,
+    0.39157
+   ]
+  },
+  "enc:abs_coolgray_vdi24": {
+   "name": "ABS Cool Grey VDI24",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "injection",
+    "vdi24"
+   ],
+   "family": "plastic:vdi24",
+   "color": [
+    0.34191,
+    0.36625,
+    0.39157
+   ]
+  },
+  "enc:abs_darkgray_vdi30": {
+   "name": "ABS Dark Grey VDI30",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "injection",
+    "vdi30"
+   ],
+   "family": "plastic:vdi30",
+   "color": [
+    0.06848,
+    0.06848,
+    0.06848
+   ]
+  },
+  "enc:abs_green_vdi24": {
+   "name": "ABS Green VDI24",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "injection",
+    "vdi24"
+   ],
+   "family": "plastic:vdi24",
+   "color": [
+    0.04817,
+    0.20508,
+    0.07619
+   ]
+  },
+  "enc:abs_gray_vdi30": {
+   "name": "ABS Grey VDI30",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "florence",
+    "project-tuned"
+   ],
+   "family": "plastic:vdi30",
+   "color": [
+    0.70196,
+    0.70196,
+    0.70196
+   ]
+  },
+  "enc:abs_lightgray_vdi30": {
+   "name": "ABS Light Grey VDI30",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "injection",
+    "vdi30"
+   ],
+   "family": "plastic:vdi30",
+   "color": [
+    0.57758,
+    0.57758,
+    0.56471
+   ]
+  },
+  "enc:abs_orange_vdi24": {
+   "name": "ABS Safety Orange VDI24",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "injection",
+    "vdi24"
+   ],
+   "family": "plastic:vdi24",
+   "color": [
+    0.7454,
+    0.13287,
+    0.02315
+   ]
+  },
+  "enc:abs_beige_vdi30": {
+   "name": "ABS Sand Beige VDI30",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "injection",
+    "vdi30"
+   ],
+   "family": "plastic:vdi30",
+   "color": [
+    0.68669,
+    0.5972,
+    0.43415
+   ]
+  },
+  "enc:abs_red_vdi24": {
+   "name": "ABS Signal Red VDI24",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "injection",
+    "vdi24"
+   ],
+   "family": "plastic:vdi24",
+   "color": [
+    0.45079,
+    0.01938,
+    0.01298
+   ]
+  },
+  "enc:abs_white_glossy": {
+   "name": "ABS White Glossy",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "abs",
+    "white",
+    "glossy",
+    "injection"
+   ],
+   "family": "plastic:glossy",
+   "color": [
+    0.84687,
+    0.84687,
+    0.82279
+   ]
+  },
+  "enc:abs_white_speckled": {
+   "name": "ABS White Speckled (recycled)",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "recycled",
+    "speckle"
+   ],
+   "family": "plastic:vdi27",
+   "color": [
+    0.81485,
+    0.80695,
+    0.76815
+   ]
+  },
+  "enc:abs_white_vdi12": {
+   "name": "ABS White VDI12",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "abs",
+    "white",
+    "vdi12",
+    "injection"
+   ],
+   "family": "plastic:vdi12",
+   "color": [
+    0.84687,
+    0.84687,
+    0.82279
+   ]
+  },
+  "enc:abs_white_vdi24": {
+   "name": "ABS White VDI24",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "abs",
+    "white",
+    "vdi24",
+    "injection"
+   ],
+   "family": "plastic:vdi24",
+   "color": [
+    0.84687,
+    0.84687,
+    0.82279
+   ]
+  },
+  "enc:abs_white_vdi30": {
+   "name": "ABS White VDI30",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "florence",
+    "project-tuned"
+   ],
+   "family": "plastic:vdi30",
+   "color": [
+    0.96471,
+    0.96471,
+    0.95294
+   ]
+  },
+  "enc:abs_white_vdi36": {
+   "name": "ABS White VDI36",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "abs",
+    "white",
+    "vdi36",
+    "injection"
+   ],
+   "family": "plastic:vdi36",
+   "color": [
+    0.84687,
+    0.84687,
+    0.82279
+   ]
+  },
+  "enc:abs_white_vdi45": {
+   "name": "ABS White VDI45",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "abs",
+    "white",
+    "vdi45",
+    "injection"
+   ],
+   "family": "plastic:vdi45",
+   "color": [
+    0.84687,
+    0.84687,
+    0.82279
+   ]
+  },
+  "enc:abs_yellow_vdi24": {
+   "name": "ABS Yellow VDI24",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "injection",
+    "vdi24"
+   ],
+   "family": "plastic:vdi24",
+   "color": [
+    0.76815,
+    0.48515,
+    0.02416
+   ]
+  },
+  "enc:pmma_frosted": {
+   "name": "Acrylic Frosted",
+   "catalog": "Enclosure/Frosted & Diffusers",
+   "tags": [
+    "frosted",
+    "diffuser"
+   ],
+   "family": "translucent",
+   "color": [
+    0.92158,
+    0.92158,
+    0.90466
+   ]
+  },
+  "enc:pmma_clear": {
+   "name": "Acrylic PMMA Clear",
+   "catalog": "Enclosure/Clear (Acrylic, PC, Glass)",
+   "tags": [
+    "acrylic",
+    "pmma",
+    "clear"
+   ],
+   "family": "glass",
+   "color": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  "enc:pmma_sandblasted": {
+   "name": "Acrylic Sandblasted",
+   "catalog": "Enclosure/Frosted & Diffusers",
+   "tags": [
+    "frosted",
+    "diffuser"
+   ],
+   "family": "translucent",
+   "color": [
+    0.92158,
+    0.92158,
+    0.90466
+   ]
+  },
+  "enc:pmma_satin": {
+   "name": "Acrylic Satin (light etch)",
+   "catalog": "Enclosure/Frosted & Diffusers",
+   "tags": [
+    "frosted",
+    "diffuser"
+   ],
+   "family": "translucent",
+   "color": [
+    0.92158,
+    0.92158,
+    0.90466
+   ]
+  },
+  "enc:pmma_smoked": {
+   "name": "Acrylic Smoked Grey",
+   "catalog": "Enclosure/Clear (Acrylic, PC, Glass)",
+   "tags": [
+    "acrylic",
+    "smoked",
+    "tinted"
+   ],
+   "family": "glass",
+   "color": [
+    0.15593,
+    0.15593,
+    0.15593
+   ]
+  },
+  "enc:pmma_tint_blue": {
+   "name": "Acrylic Tinted Blue",
+   "catalog": "Enclosure/Clear (Acrylic, PC, Glass)",
+   "tags": [
+    "acrylic",
+    "tinted"
+   ],
+   "family": "glass",
+   "color": [
+    0.15896,
+    0.32778,
+    0.7454
+   ]
+  },
+  "enc:alu_bead": {
+   "name": "Aluminium Bead-blast Natural",
+   "catalog": "Enclosure/Metals",
+   "tags": [
+    "metal",
+    "aluminum",
+    "bead_blast"
+   ],
+   "family": "metal:aluminum:bead_blast",
+   "color": [
+    0.913,
+    0.922,
+    0.924
+   ]
+  },
+  "enc:alu_brushed": {
+   "name": "Aluminium Brushed",
+   "catalog": "Enclosure/Metals",
+   "tags": [
+    "metal",
+    "aluminum",
+    "brushed"
+   ],
+   "family": "metal:aluminum:brushed",
+   "color": [
+    0.913,
+    0.922,
+    0.924
+   ]
+  },
+  "pcb_ims_aluminium": {
+   "name": "Aluminium IMS Base",
+   "catalog": "PCB/Substrate",
+   "tags": [
+    "ims",
+    "metal-core",
+    "led"
+   ],
+   "family": "metal:aluminum:bead_blast",
+   "color": [
+    0.913,
+    0.922,
+    0.924
+   ]
+  },
+  "enc:alu_polished": {
+   "name": "Aluminium Polished",
+   "catalog": "Enclosure/Metals",
+   "tags": [
+    "metal",
+    "aluminum",
+    "polished"
+   ],
+   "family": "metal:aluminum:polished",
+   "color": [
+    0.913,
+    0.922,
+    0.924
+   ]
+  },
+  "enc:alu_anod_black": {
+   "name": "Anodised Black",
+   "catalog": "Enclosure/Metals",
+   "tags": [
+    "metal",
+    "aluminum",
+    "bead_blast"
+   ],
+   "family": "metal:aluminum:bead_blast",
+   "color": [
+    0.00943,
+    0.00952,
+    0.01073
+   ]
+  },
+  "enc:alu_anod_blue": {
+   "name": "Anodised Blue",
+   "catalog": "Enclosure/Metals",
+   "tags": [
+    "metal",
+    "aluminum",
+    "bead_blast"
+   ],
+   "family": "metal:aluminum:bead_blast",
+   "color": [
+    0.02206,
+    0.10551,
+    0.42172
+   ]
+  },
+  "enc:alu_anod_gold": {
+   "name": "Anodised Champagne Gold",
+   "catalog": "Enclosure/Metals",
+   "tags": [
+    "metal",
+    "aluminum",
+    "bead_blast"
+   ],
+   "family": "metal:aluminum:bead_blast",
+   "color": [
+    0.6335,
+    0.486,
+    0.23484
+   ]
+  },
+  "enc:alu_anod_red": {
+   "name": "Anodised Red",
+   "catalog": "Enclosure/Metals",
+   "tags": [
+    "metal",
+    "aluminum",
+    "bead_blast"
+   ],
+   "family": "metal:aluminum:bead_blast",
+   "color": [
+    0.41157,
+    0.01332,
+    0.01709
+   ]
+  },
+  "enc:alu_anod_spacegray": {
+   "name": "Anodised Space Grey",
+   "catalog": "Enclosure/Metals",
+   "tags": [
+    "metal",
+    "aluminum",
+    "bead_blast"
+   ],
+   "family": "metal:aluminum:bead_blast",
+   "color": [
+    0.09335,
+    0.10092,
+    0.11045
+   ]
+  },
+  "enc:asa_black_fdm": {
+   "name": "ASA Black (FDM, outdoor)",
+   "catalog": "Enclosure/3D Print",
+   "tags": [
+    "fdm",
+    "asa"
+   ],
+   "family": "fdm",
+   "color": [
+    0.00972,
+    0.00972,
+    0.00972
+   ]
+  },
+  "enc:asa_white_vdi33": {
+   "name": "ASA White VDI33 (outdoor UV)",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "injection",
+    "vdi33"
+   ],
+   "family": "plastic:vdi33",
+   "color": [
+    0.80695,
+    0.80695,
+    0.76815
+   ]
+  },
+  "pcb_finish:BARE_COPPER": {
+   "name": "Bare Copper",
+   "catalog": "PCB/Copper & Surface Finish",
+   "tags": [
+    "finish",
+    "pads",
+    "bare_copper"
+   ],
+   "family": "pcb_finish:BARE_COPPER",
+   "color": [
+    0.955,
+    0.638,
+    0.538
+   ]
+  },
+  "cmp:phosphor_bronze": {
+   "name": "Brass / Phosphor Bronze Raw",
+   "catalog": "Components/Connector & Shield Metals",
+   "tags": [
+    "metal",
+    "connector",
+    "brass"
+   ],
+   "family": "metal:brass:satin",
+   "color": [
+    0.91,
+    0.78,
+    0.42
+   ]
+  },
+  "enc:brass_satin": {
+   "name": "Brass Satin",
+   "catalog": "Enclosure/Metals",
+   "tags": [
+    "metal",
+    "brass",
+    "satin"
+   ],
+   "family": "metal:brass:satin",
+   "color": [
+    0.91,
+    0.78,
+    0.42
+   ]
+  },
+  "legacy:capacitor_body": {
+   "name": "Capacitor body",
+   "catalog": "Components/Passives & Discretes",
+   "tags": [
+    "legacy"
+   ],
+   "family": "",
+   "color": [
+    0.67059,
+    0.45098,
+    0.28627
+   ]
+  },
+  "cmp:resistor_black": {
+   "name": "Chip Resistor Body Black",
+   "catalog": "Components/Passives & Discretes",
+   "tags": [
+    "passive",
+    "component"
+   ],
+   "family": "plastic:satin",
+   "color": [
+    0.00802,
+    0.00802,
+    0.00802
+   ]
+  },
+  "enc:chrome": {
+   "name": "Chrome Plated",
+   "catalog": "Enclosure/Metals",
+   "tags": [
+    "metal",
+    "chrome",
+    "polished"
+   ],
+   "family": "metal:chrome:polished",
+   "color": [
+    0.55,
+    0.556,
+    0.554
+   ]
+  },
+  "cmp:body_beige": {
+   "name": "Component Body Beige",
+   "catalog": "Components/Passives & Discretes",
+   "tags": [
+    "florence",
+    "project-tuned"
+   ],
+   "family": "plastic:satin",
+   "color": [
+    0.784,
+    0.686,
+    0.51
+   ]
+  },
+  "legacy:copper": {
+   "name": "Copper PCB",
+   "catalog": "PCB/Copper & Surface Finish",
+   "tags": [
+    "legacy"
+   ],
+   "family": "",
+   "color": [
+    0.77886,
+    0.68197,
+    0.14502
+   ]
+  },
+  "enc:copper_raw": {
+   "name": "Copper Raw",
+   "catalog": "Enclosure/Metals",
+   "tags": [
+    "metal",
+    "copper",
+    "satin"
+   ],
+   "family": "metal:copper:satin",
+   "color": [
+    0.955,
+    0.638,
+    0.538
+   ]
+  },
+  "pcb_copper_undermask": {
+   "name": "Copper Under Mask (micro-etched)",
+   "catalog": "PCB/Copper & Surface Finish",
+   "tags": [
+    "florence",
+    "project-tuned"
+   ],
+   "family": "pcb_copper",
+   "color": [
+    0.8,
+    0.5,
+    0.33
+   ]
+  },
+  "legacy:core": {
+   "name": "Core",
+   "catalog": "PCB/Substrate",
+   "tags": [
+    "legacy"
+   ],
+   "family": "",
+   "color": [
+    0.00647,
+    0.00647,
+    0.00647
+   ]
+  },
+  "cmp:body_amber": {
+   "name": "Discrete Body Amber",
+   "catalog": "Components/Passives & Discretes",
+   "tags": [
+    "florence",
+    "project-tuned"
+   ],
+   "family": "plastic:satin",
+   "color": [
+    0.48627,
+    0.23529,
+    0.01569
+   ]
+  },
+  "cmp:body_ochre": {
+   "name": "Discrete Body Ochre",
+   "catalog": "Components/Passives & Discretes",
+   "tags": [
+    "florence",
+    "project-tuned"
+   ],
+   "family": "plastic:satin",
+   "color": [
+    0.5451,
+    0.39608,
+    0.03137
+   ]
+  },
+  "enc:cover_glass_display": {
+   "name": "Display Cover Glass (screen off)",
+   "catalog": "Enclosure/Clear (Acrylic, PC, Glass)",
+   "tags": [
+    "display",
+    "cover glass"
+   ],
+   "family": "display",
+   "color": [
+    0.004,
+    0.004,
+    0.005
+   ]
+  },
+  "cmp:electrolytic_can": {
+   "name": "Electrolytic Can Aluminium",
+   "catalog": "Components/Passives & Discretes",
+   "tags": [
+    "passive",
+    "aluminium"
+   ],
+   "family": "metal:aluminum:satin",
+   "color": [
+    0.913,
+    0.922,
+    0.924
+   ]
+  },
+  "cmp:electrolytic_sleeve": {
+   "name": "Electrolytic Sleeve Black (PVC)",
+   "catalog": "Components/Passives & Discretes",
+   "tags": [
+    "passive",
+    "component"
+   ],
+   "family": "plastic:glossy",
+   "color": [
+    0.00518,
+    0.00518,
+    0.00518
+   ]
+  },
+  "pcb_finish:ENEPIG": {
+   "name": "ENEPIG",
+   "catalog": "PCB/Copper & Surface Finish",
+   "tags": [
+    "finish",
+    "pads",
+    "enepig"
+   ],
+   "family": "pcb_finish:ENEPIG",
+   "color": [
+    1.0,
+    0.766,
+    0.336
+   ]
+  },
+  "pcb_finish:ENIG": {
+   "name": "ENIG (Gold over Nickel)",
+   "catalog": "PCB/Copper & Surface Finish",
+   "tags": [
+    "florence",
+    "project-tuned"
+   ],
+   "family": "pcb_finish:ENIG",
+   "color": [
+    1.0,
+    0.766,
+    0.336
+   ]
+  },
+  "enc:epdm_gasket": {
+   "name": "EPDM Gasket Black",
+   "catalog": "Enclosure/Soft-touch & Elastomers",
+   "tags": [
+    "gasket",
+    "epdm",
+    "ip67"
+   ],
+   "family": "rubber",
+   "color": [
+    0.00561,
+    0.00561,
+    0.00561
+   ]
+  },
+  "cmp:epoxy_black": {
+   "name": "Epoxy Mould Compound Black (IC)",
+   "catalog": "Components/IC Packages",
+   "tags": [
+    "florence",
+    "project-tuned"
+   ],
+   "family": "plastic:vdi24",
+   "color": [
+    0.00335,
+    0.00335,
+    0.00368
+   ]
+  },
+  "cmp:epoxy_glossy": {
+   "name": "Epoxy Mould Compound Glossy",
+   "catalog": "Components/IC Packages",
+   "tags": [
+    "ic",
+    "epoxy",
+    "package"
+   ],
+   "family": "plastic:glossy",
+   "color": [
+    0.00439,
+    0.00439,
+    0.00478
+   ]
+  },
+  "cmp:ferrite": {
+   "name": "Ferrite Dark Grey",
+   "catalog": "Components/Passives & Discretes",
+   "tags": [
+    "passive",
+    "component"
+   ],
+   "family": "plastic:vdi36",
+   "color": [
+    0.03955,
+    0.03955,
+    0.04231
+   ]
+  },
+  "pcb_fr4": {
+   "name": "FR4 Core Edge (glass-epoxy)",
+   "catalog": "PCB/Substrate",
+   "tags": [
+    "florence",
+    "project-tuned"
+   ],
+   "family": "pcb_fr4",
+   "color": [
+    0.42,
+    0.4,
+    0.2
+   ]
+  },
+  "enc:glass_sodalime": {
+   "name": "Glass Soda-lime",
+   "catalog": "Enclosure/Clear (Acrylic, PC, Glass)",
+   "tags": [
+    "glass"
+   ],
+   "family": "glass",
+   "color": [
+    0.88792,
+    0.96469,
+    0.9131
+   ]
+  },
+  "cmp:gold": {
+   "name": "Gold Plating (contacts, castellations)",
+   "catalog": "Components/Connector & Shield Metals",
+   "tags": [
+    "florence",
+    "project-tuned"
+   ],
+   "family": "metal:gold:satin",
+   "color": [
+    1.0,
+    0.766,
+    0.336
+   ]
+  },
+  "cmp:gold_bright": {
+   "name": "Gold Plating Bright",
+   "catalog": "Components/Connector & Shield Metals",
+   "tags": [
+    "metal",
+    "connector",
+    "gold"
+   ],
+   "family": "metal:gold:polished",
+   "color": [
+    1.0,
+    0.766,
+    0.336
+   ]
+  },
+  "legacy:mask_green": {
+   "name": "Green SolderMask",
+   "catalog": "PCB/Solder Mask",
+   "tags": [
+    "legacy"
+   ],
+   "family": "",
+   "color": [
+    0.14118,
+    0.47059,
+    0.19608
+   ]
+  },
+  "pcb_hard_gold": {
+   "name": "Hard Gold (edge fingers)",
+   "catalog": "PCB/Copper & Surface Finish",
+   "tags": [
+    "gold",
+    "edge connector"
+   ],
+   "family": "metal:gold:polished",
+   "color": [
+    1.0,
+    0.766,
+    0.336
+   ]
+  },
+  "pcb_finish:HASL": {
+   "name": "HASL Tin-Lead-Free",
+   "catalog": "PCB/Copper & Surface Finish",
+   "tags": [
+    "finish",
+    "pads",
+    "hasl"
+   ],
+   "family": "pcb_finish:HASL",
+   "color": [
+    0.8,
+    0.8,
+    0.78
+   ]
+  },
+  "enc:insert_brass": {
+   "name": "Heat-set Insert Brass",
+   "catalog": "Enclosure/Fasteners & Inserts",
+   "tags": [
+    "insert",
+    "brass"
+   ],
+   "family": "metal:brass:satin",
+   "color": [
+    0.91,
+    0.78,
+    0.42
+   ]
+  },
+  "pcb_finish:IMMERSION_SILVER": {
+   "name": "Immersion Silver",
+   "catalog": "PCB/Copper & Surface Finish",
+   "tags": [
+    "finish",
+    "pads",
+    "immersion_silver"
+   ],
+   "family": "pcb_finish:IMMERSION_SILVER",
+   "color": [
+    0.97,
+    0.96,
+    0.91
+   ]
+  },
+  "legacy:inductor_body": {
+   "name": "Inductor Body",
+   "catalog": "Components/Passives & Discretes",
+   "tags": [
+    "legacy"
+   ],
+   "family": "",
+   "color": [
+    0.62353,
+    0.77255,
+    1.0
+   ]
+  },
+  "enc:label_silver": {
+   "name": "Label Silver Polyester",
+   "catalog": "Enclosure/Graphics & Labels",
+   "tags": [
+    "label",
+    "sticker",
+    "metallised"
+   ],
+   "family": "metal:aluminum:satin",
+   "color": [
+    0.913,
+    0.922,
+    0.924
+   ]
+  },
+  "enc:label_white_pet": {
+   "name": "Label White PET (gloss)",
+   "catalog": "Enclosure/Graphics & Labels",
+   "tags": [
+    "label",
+    "sticker"
+   ],
+   "family": "plastic:glossy",
+   "color": [
+    0.88792,
+    0.88792,
+    0.85499
+   ]
+  },
+  "enc:laser_etch_abs": {
+   "name": "Laser Etch on Dark Plastic",
+   "catalog": "Enclosure/Graphics & Labels",
+   "tags": [
+    "laser",
+    "marking"
+   ],
+   "family": "plastic:vdi36",
+   "color": [
+    0.25415,
+    0.25415,
+    0.2462
+   ]
+  },
+  "cmp:laser_mark": {
+   "name": "Laser Marking on Metal Shield",
+   "catalog": "Components/IC Packages",
+   "tags": [
+    "florence",
+    "project-tuned"
+   ],
+   "family": "",
+   "color": [
+    0.06,
+    0.06,
+    0.065
+   ]
+  },
+  "cmp:lcp_beige": {
+   "name": "LCP Beige (fine-pitch connector)",
+   "catalog": "Components/Connector Plastics",
+   "tags": [
+    "connector",
+    "lcp"
+   ],
+   "family": "plastic:satin",
+   "color": [
+    0.67244,
+    0.57112,
+    0.3564
+   ]
+  },
+  "cmp:plastic_dark": {
+   "name": "LCP/PA Black (connector housing)",
+   "catalog": "Components/Connector Plastics",
+   "tags": [
+    "florence",
+    "project-tuned"
+   ],
+   "family": "plastic:satin",
+   "color": [
+    0.007,
+    0.007,
+    0.0075
+   ]
+  },
+  "enc:diffuser_lit": {
+   "name": "LED Diffuser White (lit)",
+   "catalog": "Enclosure/Frosted & Diffusers",
+   "tags": [
+    "diffuser",
+    "emission"
+   ],
+   "family": "translucent",
+   "color": [
+    0.90466,
+    0.90466,
+    0.88792
+   ]
+  },
+  "enc:diffuser_white": {
+   "name": "LED Diffuser White Translucent",
+   "catalog": "Enclosure/Frosted & Diffusers",
+   "tags": [
+    "florence",
+    "project-tuned"
+   ],
+   "family": "translucent",
+   "color": [
+    0.96471,
+    0.96471,
+    0.95294
+   ]
+  },
+  "cmp:led_on_blue": {
+   "name": "LED Emitter Blue (lit)",
+   "catalog": "Components/LEDs & Optics",
+   "tags": [
+    "led",
+    "emission",
+    "blue"
+   ],
+   "family": "translucent",
+   "color": [
+    0.02315,
+    0.10462,
+    1.0
+   ]
+  },
+  "cmp:led_on_green": {
+   "name": "LED Emitter Green (lit)",
+   "catalog": "Components/LEDs & Optics",
+   "tags": [
+    "led",
+    "emission",
+    "green"
+   ],
+   "family": "translucent",
+   "color": [
+    0.01444,
+    1.0,
+    0.05127
+   ]
+  },
+  "cmp:led_on_red": {
+   "name": "LED Emitter Red (lit)",
+   "catalog": "Components/LEDs & Optics",
+   "tags": [
+    "led",
+    "emission",
+    "red"
+   ],
+   "family": "translucent",
+   "color": [
+    1.0,
+    0.02315,
+    0.01033
+   ]
+  },
+  "cmp:led_on_white": {
+   "name": "LED Emitter White (lit)",
+   "catalog": "Components/LEDs & Optics",
+   "tags": [
+    "led",
+    "emission",
+    "white"
+   ],
+   "family": "translucent",
+   "color": [
+    1.0,
+    0.90466,
+    0.7454
+   ]
+  },
+  "legacy:led_green": {
+   "name": "LED GREEN",
+   "catalog": "Components/LEDs & Optics",
+   "tags": [
+    "legacy"
+   ],
+   "family": "",
+   "color": [
+    0.0,
+    1.0,
+    0.0
+   ]
+  },
+  "cmp:led_lens": {
+   "name": "LED Lens Clear Silicone",
+   "catalog": "Components/LEDs & Optics",
+   "tags": [
+    "led",
+    "lens",
+    "silicone"
+   ],
+   "family": "glass",
+   "color": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  "cmp:led_diffused": {
+   "name": "LED Package Diffused White",
+   "catalog": "Components/LEDs & Optics",
+   "tags": [
+    "led",
+    "diffused"
+   ],
+   "family": "translucent",
+   "color": [
+    0.90466,
+    0.90466,
+    0.87137
+   ]
+  },
+  "legacy:led_red": {
+   "name": "LED RED",
+   "catalog": "Components/LEDs & Optics",
+   "tags": [
+    "legacy"
+   ],
+   "family": "",
+   "color": [
+    0.76866,
+    1.0,
+    0.00432
+   ]
+  },
+  "legacy:led_yellow": {
+   "name": "LED YELLOW",
+   "catalog": "Components/LEDs & Optics",
+   "tags": [
+    "legacy"
+   ],
+   "family": "",
+   "color": [
+    0.76866,
+    1.0,
+    0.00432
+   ]
+  },
+  "cmp:light_pipe": {
+   "name": "Light Pipe Clear PC",
+   "catalog": "Components/LEDs & Optics",
+   "tags": [
+    "light pipe",
+    "polycarbonate"
+   ],
+   "family": "glass",
+   "color": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  "pcb_mask:black:glossy": {
+   "name": "Mask Black Glossy (LPI)",
+   "catalog": "PCB/Solder Mask",
+   "tags": [
+    "solder mask",
+    "lpi",
+    "black",
+    "glossy"
+   ],
+   "family": "pcb_mask",
+   "color": [
+    0.8,
+    0.8,
+    0.8
+   ]
+  },
+  "pcb_mask:blue:glossy": {
+   "name": "Mask Blue Glossy (LPI)",
+   "catalog": "PCB/Solder Mask",
+   "tags": [
+    "solder mask",
+    "lpi",
+    "blue",
+    "glossy"
+   ],
+   "family": "pcb_mask",
+   "color": [
+    0.8,
+    0.8,
+    0.8
+   ]
+  },
+  "pcb_mask:dark_green:glossy": {
+   "name": "Mask Dark Green Glossy (LPI)",
+   "catalog": "PCB/Solder Mask",
+   "tags": [
+    "solder mask",
+    "lpi",
+    "dark_green",
+    "glossy"
+   ],
+   "family": "pcb_mask",
+   "color": [
+    0.8,
+    0.8,
+    0.8
+   ]
+  },
+  "pcb_mask:dark_green:matte": {
+   "name": "Mask Dark Green Matte (LPI)",
+   "catalog": "PCB/Solder Mask",
+   "tags": [
+    "solder mask",
+    "lpi",
+    "dark_green",
+    "matte"
+   ],
+   "family": "pcb_mask",
+   "color": [
+    0.8,
+    0.8,
+    0.8
+   ]
+  },
+  "pcb_mask:green:glossy": {
+   "name": "Mask Green Glossy (LPI)",
+   "catalog": "PCB/Solder Mask",
+   "tags": [
+    "florence",
+    "project-tuned"
+   ],
+   "family": "pcb_mask",
+   "color": [
+    0.8,
+    0.8,
+    0.8
+   ]
+  },
+  "pcb_mask:green:matte": {
+   "name": "Mask Green Matte (LPI)",
+   "catalog": "PCB/Solder Mask",
+   "tags": [
+    "solder mask",
+    "lpi",
+    "green",
+    "matte"
+   ],
+   "family": "pcb_mask",
+   "color": [
+    0.8,
+    0.8,
+    0.8
+   ]
+  },
+  "pcb_mask:matte_black:matte": {
+   "name": "Mask Matte Black Matte (LPI)",
+   "catalog": "PCB/Solder Mask",
+   "tags": [
+    "solder mask",
+    "lpi",
+    "matte_black",
+    "matte"
+   ],
+   "family": "pcb_mask",
+   "color": [
+    0.8,
+    0.8,
+    0.8
+   ]
+  },
+  "pcb_mask:purple:glossy": {
+   "name": "Mask Purple Glossy (LPI)",
+   "catalog": "PCB/Solder Mask",
+   "tags": [
+    "solder mask",
+    "lpi",
+    "purple",
+    "glossy"
+   ],
+   "family": "pcb_mask",
+   "color": [
+    0.8,
+    0.8,
+    0.8
+   ]
+  },
+  "pcb_mask:red:glossy": {
+   "name": "Mask Red Glossy (LPI)",
+   "catalog": "PCB/Solder Mask",
+   "tags": [
+    "solder mask",
+    "lpi",
+    "red",
+    "glossy"
+   ],
+   "family": "pcb_mask",
+   "color": [
+    0.8,
+    0.8,
+    0.8
+   ]
+  },
+  "pcb_mask:white:glossy": {
+   "name": "Mask White Glossy (LPI)",
+   "catalog": "PCB/Solder Mask",
+   "tags": [
+    "solder mask",
+    "lpi",
+    "white",
+    "glossy"
+   ],
+   "family": "pcb_mask",
+   "color": [
+    0.8,
+    0.8,
+    0.8
+   ]
+  },
+  "pcb_mask:yellow:glossy": {
+   "name": "Mask Yellow Glossy (LPI)",
+   "catalog": "PCB/Solder Mask",
+   "tags": [
+    "solder mask",
+    "lpi",
+    "yellow",
+    "glossy"
+   ],
+   "family": "pcb_mask",
+   "color": [
+    0.8,
+    0.8,
+    0.8
+   ]
+  },
+  "enc:mjf_pa12": {
+   "name": "MJF PA12 Grey (bead-blasted)",
+   "catalog": "Enclosure/3D Print",
+   "tags": [
+    "mjf",
+    "pa12",
+    "nylon"
+   ],
+   "family": "plastic:vdi39",
+   "color": [
+    0.09084,
+    0.09531,
+    0.10224
+   ]
+  },
+  "cmp:mlcc_gray": {
+   "name": "MLCC Ceramic Grey",
+   "catalog": "Components/Passives & Discretes",
+   "tags": [
+    "passive",
+    "component"
+   ],
+   "family": "plastic:satin",
+   "color": [
+    0.21223,
+    0.20156,
+    0.18447
+   ]
+  },
+  "cmp:ceramic_tan": {
+   "name": "MLCC Ceramic Tan",
+   "catalog": "Components/Passives & Discretes",
+   "tags": [
+    "florence",
+    "project-tuned"
+   ],
+   "family": "plastic:satin",
+   "color": [
+    0.33245,
+    0.19462,
+    0.09084
+   ]
+  },
+  "cmp:metal_nickel": {
+   "name": "Nickel Plating (USB, SIM, shield cans)",
+   "catalog": "Components/Connector & Shield Metals",
+   "tags": [
+    "florence",
+    "project-tuned"
+   ],
+   "family": "metal:nickel:satin",
+   "color": [
+    0.66,
+    0.61,
+    0.53
+   ]
+  },
+  "cmp:nylon_gray": {
+   "name": "Nylon Grey (Molex-style housing)",
+   "catalog": "Components/Connector Plastics",
+   "tags": [
+    "connector",
+    "nylon"
+   ],
+   "family": "plastic:satin",
+   "color": [
+    0.15896,
+    0.15896,
+    0.14996
+   ]
+  },
+  "cmp:plastic_natural": {
+   "name": "Nylon Natural (JST housing)",
+   "catalog": "Components/Connector Plastics",
+   "tags": [
+    "florence",
+    "project-tuned"
+   ],
+   "family": "plastic:satin",
+   "color": [
+    0.7913,
+    0.71569,
+    0.54572
+   ]
+  },
+  "enc:opal_diffuser": {
+   "name": "Opal Diffuser White (PMMA)",
+   "catalog": "Enclosure/Frosted & Diffusers",
+   "tags": [
+    "opal",
+    "diffuser",
+    "led"
+   ],
+   "family": "",
+   "color": [
+    0.92,
+    0.92,
+    0.9
+   ]
+  },
+  "pcb_finish:OSP": {
+   "name": "OSP Bare Copper",
+   "catalog": "PCB/Copper & Surface Finish",
+   "tags": [
+    "finish",
+    "pads",
+    "osp"
+   ],
+   "family": "pcb_finish:OSP",
+   "color": [
+    0.955,
+    0.638,
+    0.538
+   ]
+  },
+  "enc:ink_dark": {
+   "name": "Pad-Print Ink Dark Grey",
+   "catalog": "Enclosure/Graphics & Labels",
+   "tags": [
+    "florence",
+    "project-tuned"
+   ],
+   "family": "ink",
+   "color": [
+    0.17175,
+    0.17175,
+    0.18042
+   ]
+  },
+  "enc:ink_white": {
+   "name": "Pad-Print Ink White",
+   "catalog": "Enclosure/Graphics & Labels",
+   "tags": [
+    "ink",
+    "logo"
+   ],
+   "family": "ink",
+   "color": [
+    0.84687,
+    0.84687,
+    0.80695
+   ]
+  },
+  "cmp:plastic_white": {
+   "name": "PBT/Nylon White (connector)",
+   "catalog": "Components/Connector Plastics",
+   "tags": [
+    "florence",
+    "project-tuned"
+   ],
+   "family": "plastic:satin",
+   "color": [
+    0.84687,
+    0.84687,
+    0.82279
+   ]
+  },
+  "enc:pc_white_glossy": {
+   "name": "PC White Glossy",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "injection",
+    "polished"
+   ],
+   "family": "plastic:polished",
+   "color": [
+    0.87137,
+    0.87137,
+    0.85499
+   ]
+  },
+  "enc:pcabs_black_satin": {
+   "name": "PC-ABS Black Satin",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "injection",
+    "satin"
+   ],
+   "family": "plastic:satin",
+   "color": [
+    0.00605,
+    0.00605,
+    0.00605
+   ]
+  },
+  "enc:pla_black": {
+   "name": "PLA/PETG Black (FDM 0.2 mm)",
+   "catalog": "Enclosure/3D Print",
+   "tags": [
+    "fdm",
+    "pla",
+    "petg"
+   ],
+   "family": "fdm",
+   "color": [
+    0.00802,
+    0.00802,
+    0.00802
+   ]
+  },
+  "enc:pla_grey": {
+   "name": "PLA/PETG Grey (FDM 0.2 mm)",
+   "catalog": "Enclosure/3D Print",
+   "tags": [
+    "fdm",
+    "pla",
+    "petg"
+   ],
+   "family": "fdm",
+   "color": [
+    0.2705,
+    0.2705,
+    0.26225
+   ]
+  },
+  "enc:pla_white": {
+   "name": "PLA/PETG White (FDM 0.2 mm)",
+   "catalog": "Enclosure/3D Print",
+   "tags": [
+    "fdm",
+    "pla",
+    "petg"
+   ],
+   "family": "fdm",
+   "color": [
+    0.84687,
+    0.84687,
+    0.82279
+   ]
+  },
+  "legacy:plastic_black": {
+   "name": "Plastic Black 3",
+   "catalog": "Components/Connector Plastics",
+   "tags": [
+    "legacy"
+   ],
+   "family": "",
+   "color": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  "legacy:plastic_black_rough": {
+   "name": "Plastic Black rough",
+   "catalog": "Components/IC Packages",
+   "tags": [
+    "legacy"
+   ],
+   "family": "",
+   "color": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  "legacy:plastic_white_sss": {
+   "name": "Plastic White Sub",
+   "catalog": "Components/Connector Plastics",
+   "tags": [
+    "legacy"
+   ],
+   "family": "",
+   "color": [
+    0.48354,
+    0.49548,
+    0.45151
+   ]
+  },
+  "enc:pc_clear": {
+   "name": "Polycarbonate Clear",
+   "catalog": "Enclosure/Clear (Acrylic, PC, Glass)",
+   "tags": [
+    "polycarbonate",
+    "clear"
+   ],
+   "family": "glass",
+   "color": [
+    1.0,
+    1.0,
+    1.0
+   ]
+  },
+  "enc:pc_frosted": {
+   "name": "Polycarbonate Frosted",
+   "catalog": "Enclosure/Frosted & Diffusers",
+   "tags": [
+    "frosted",
+    "diffuser"
+   ],
+   "family": "translucent",
+   "color": [
+    0.92158,
+    0.92158,
+    0.90466
+   ]
+  },
+  "pcb_polyimide": {
+   "name": "Polyimide Flex (Kapton)",
+   "catalog": "PCB/Substrate",
+   "tags": [
+    "flex",
+    "polyimide",
+    "dielectric"
+   ],
+   "family": "",
+   "color": [
+    0.62,
+    0.25,
+    0.03
+   ]
+  },
+  "enc:powder_black": {
+   "name": "Powder Coat Black (sheet metal)",
+   "catalog": "Enclosure/Metals",
+   "tags": [
+    "powder coat",
+    "sheet metal"
+   ],
+   "family": "paint",
+   "color": [
+    0.0075,
+    0.0075,
+    0.0075
+   ]
+  },
+  "enc:powder_white": {
+   "name": "Powder Coat White (sheet metal)",
+   "catalog": "Enclosure/Metals",
+   "tags": [
+    "powder coat",
+    "sheet metal"
+   ],
+   "family": "paint",
+   "color": [
+    0.82279,
+    0.82279,
+    0.7913
+   ]
+  },
+  "pcb_rogers": {
+   "name": "RF Laminate (RO4350B-type)",
+   "catalog": "PCB/Substrate",
+   "tags": [
+    "rf",
+    "rogers",
+    "dielectric"
+   ],
+   "family": "plastic:satin",
+   "color": [
+    0.76815,
+    0.69387,
+    0.53948
+   ]
+  },
+  "enc:rubber_black": {
+   "name": "Rubber / TPU Black (feet, grips)",
+   "catalog": "Enclosure/Soft-touch & Elastomers",
+   "tags": [
+    "rubber",
+    "tpu"
+   ],
+   "family": "rubber",
+   "color": [
+    0.01033,
+    0.01033,
+    0.01033
+   ]
+  },
+  "enc:screw_black_oxide": {
+   "name": "Screw Black Oxide",
+   "catalog": "Enclosure/Fasteners & Inserts",
+   "tags": [
+    "screw",
+    "fastener"
+   ],
+   "family": "",
+   "color": [
+    0.06,
+    0.06,
+    0.065
+   ]
+  },
+  "enc:screw_stainless": {
+   "name": "Screw Stainless A2",
+   "catalog": "Enclosure/Fasteners & Inserts",
+   "tags": [
+    "screw",
+    "fastener",
+    "stainless"
+   ],
+   "family": "metal:stainless:satin",
+   "color": [
+    0.67,
+    0.64,
+    0.6
+   ]
+  },
+  "enc:screw_zinc": {
+   "name": "Screw Zinc-plated",
+   "catalog": "Enclosure/Fasteners & Inserts",
+   "tags": [
+    "screw",
+    "fastener",
+    "zinc"
+   ],
+   "family": "metal:steel:satin",
+   "color": [
+    0.56,
+    0.57,
+    0.58
+   ]
+  },
+  "cmp:silicon_die": {
+   "name": "Silicon Die (bare / WLCSP back)",
+   "catalog": "Components/IC Packages",
+   "tags": [
+    "silicon",
+    "die",
+    "wlcsp"
+   ],
+   "family": "",
+   "color": [
+    0.2,
+    0.22,
+    0.27
+   ]
+  },
+  "enc:silicone_black": {
+   "name": "Silicone Black (keypad, seal)",
+   "catalog": "Enclosure/Soft-touch & Elastomers",
+   "tags": [
+    "silicone",
+    "elastomer"
+   ],
+   "family": "silicone",
+   "color": [
+    0.01298,
+    0.01298,
+    0.01298
+   ]
+  },
+  "enc:silicone_grey": {
+   "name": "Silicone Grey (keypad, seal)",
+   "catalog": "Enclosure/Soft-touch & Elastomers",
+   "tags": [
+    "silicone",
+    "elastomer"
+   ],
+   "family": "silicone",
+   "color": [
+    0.25415,
+    0.25415,
+    0.2462
+   ]
+  },
+  "enc:silicone_white": {
+   "name": "Silicone White (keypad, seal)",
+   "catalog": "Enclosure/Soft-touch & Elastomers",
+   "tags": [
+    "silicone",
+    "elastomer"
+   ],
+   "family": "silicone",
+   "color": [
+    0.84687,
+    0.84687,
+    0.80695
+   ]
+  },
+  "pcb_silk:black": {
+   "name": "Silkscreen Black",
+   "catalog": "PCB/Silkscreen",
+   "tags": [
+    "silkscreen",
+    "legend",
+    "black"
+   ],
+   "family": "pcb_silk",
+   "color": [
+    0.0075,
+    0.0075,
+    0.0075
+   ]
+  },
+  "pcb_silk:white": {
+   "name": "Silkscreen White",
+   "catalog": "PCB/Silkscreen",
+   "tags": [
+    "florence",
+    "project-tuned"
+   ],
+   "family": "pcb_silk",
+   "color": [
+    0.77582,
+    0.77582,
+    0.73791
+   ]
+  },
+  "pcb_silk:yellow": {
+   "name": "Silkscreen Yellow",
+   "catalog": "PCB/Silkscreen",
+   "tags": [
+    "silkscreen",
+    "legend",
+    "yellow"
+   ],
+   "family": "pcb_silk",
+   "color": [
+    0.7454,
+    0.52712,
+    0.02956
+   ]
+  },
+  "cmp:silver_plating": {
+   "name": "Silver Plating",
+   "catalog": "Components/Connector & Shield Metals",
+   "tags": [
+    "metal",
+    "connector",
+    "silver"
+   ],
+   "family": "metal:silver:satin",
+   "color": [
+    0.97,
+    0.96,
+    0.91
+   ]
+  },
+  "enc:sla_grey": {
+   "name": "SLA Resin Grey",
+   "catalog": "Enclosure/3D Print",
+   "tags": [
+    "sla",
+    "resin"
+   ],
+   "family": "resin",
+   "color": [
+    0.19462,
+    0.19462,
+    0.18782
+   ]
+  },
+  "enc:sla_white": {
+   "name": "SLA Resin White",
+   "catalog": "Enclosure/3D Print",
+   "tags": [
+    "sla",
+    "resin"
+   ],
+   "family": "resin",
+   "color": [
+    0.82279,
+    0.82279,
+    0.7913
+   ]
+  },
+  "enc:sls_pa12_white": {
+   "name": "SLS PA12 White",
+   "catalog": "Enclosure/3D Print",
+   "tags": [
+    "sls",
+    "pa12"
+   ],
+   "family": "plastic:vdi42",
+   "color": [
+    0.7913,
+    0.77582,
+    0.73046
+   ]
+  },
+  "enc:softtouch_black": {
+   "name": "Soft-touch Black",
+   "catalog": "Enclosure/Soft-touch & Elastomers",
+   "tags": [
+    "soft-touch",
+    "coating"
+   ],
+   "family": "soft_touch",
+   "color": [
+    0.01161,
+    0.01161,
+    0.01161
+   ]
+  },
+  "enc:softtouch_grey": {
+   "name": "Soft-touch Grey",
+   "catalog": "Enclosure/Soft-touch & Elastomers",
+   "tags": [
+    "soft-touch",
+    "coating"
+   ],
+   "family": "soft_touch",
+   "color": [
+    0.14413,
+    0.14413,
+    0.14413
+   ]
+  },
+  "enc:softtouch_white": {
+   "name": "Soft-touch White",
+   "catalog": "Enclosure/Soft-touch & Elastomers",
+   "tags": [
+    "soft-touch",
+    "coating"
+   ],
+   "family": "soft_touch",
+   "color": [
+    0.76052,
+    0.76052,
+    0.73046
+   ]
+  },
+  "pcb_solder": {
+   "name": "Solder SAC305 (reflowed)",
+   "catalog": "PCB/Solder",
+   "tags": [
+    "florence",
+    "project-tuned"
+   ],
+   "family": "pcb_solder",
+   "color": [
+    0.82,
+    0.82,
+    0.8
+   ]
+  },
+  "legacy:stackup": {
+   "name": "Stackup PCB",
+   "catalog": "PCB/Substrate",
+   "tags": [
+    "legacy"
+   ],
+   "family": "",
+   "color": [
+    0.30363,
+    0.22706,
+    0.00226
+   ]
+  },
+  "enc:ss_brushed": {
+   "name": "Stainless Steel Brushed",
+   "catalog": "Enclosure/Metals",
+   "tags": [
+    "metal",
+    "stainless",
+    "brushed"
+   ],
+   "family": "metal:stainless:brushed",
+   "color": [
+    0.67,
+    0.64,
+    0.6
+   ]
+  },
+  "legacy:stainless_304": {
+   "name": "Stainless Steel Components",
+   "catalog": "Components/Connector & Shield Metals",
+   "tags": [
+    "legacy"
+   ],
+   "family": "",
+   "color": [
+    0.8,
+    0.8,
+    0.8
+   ]
+  },
+  "enc:ss_polished": {
+   "name": "Stainless Steel Polished",
+   "catalog": "Enclosure/Metals",
+   "tags": [
+    "metal",
+    "stainless",
+    "polished"
+   ],
+   "family": "metal:stainless:polished",
+   "color": [
+    0.67,
+    0.64,
+    0.6
+   ]
+  },
+  "cmp:stainless_satin": {
+   "name": "Stainless Steel Satin (shells)",
+   "catalog": "Components/Connector & Shield Metals",
+   "tags": [
+    "metal",
+    "connector",
+    "stainless"
+   ],
+   "family": "metal:stainless:satin",
+   "color": [
+    0.67,
+    0.64,
+    0.6
+   ]
+  },
+  "cmp:tantalum_yellow": {
+   "name": "Tantalum Body Yellow",
+   "catalog": "Components/Passives & Discretes",
+   "tags": [
+    "passive",
+    "component"
+   ],
+   "family": "plastic:satin",
+   "color": [
+    0.64448,
+    0.32314,
+    0.01033
+   ]
+  },
+  "cmp:tantalum_black": {
+   "name": "Tantalum/Polymer Body Black",
+   "catalog": "Components/Passives & Discretes",
+   "tags": [
+    "passive",
+    "component"
+   ],
+   "family": "plastic:satin",
+   "color": [
+    0.007,
+    0.007,
+    0.007
+   ]
+  },
+  "cmp:metal_tin": {
+   "name": "Tin Plating (leads, terminations)",
+   "catalog": "Components/Connector & Shield Metals",
+   "tags": [
+    "florence",
+    "project-tuned"
+   ],
+   "family": "metal:tin:satin",
+   "color": [
+    0.8,
+    0.8,
+    0.78
+   ]
+  },
+  "cmp:tinned_wire": {
+   "name": "Tinned Copper Wire / Leads",
+   "catalog": "Components/Wire & Leads",
+   "tags": [
+    "wire",
+    "tin"
+   ],
+   "family": "metal:tin:satin",
+   "color": [
+    0.8,
+    0.8,
+    0.78
+   ]
+  },
+  "enc:titanium_bead": {
+   "name": "Titanium Bead-blast",
+   "catalog": "Enclosure/Metals",
+   "tags": [
+    "metal",
+    "titanium",
+    "bead_blast"
+   ],
+   "family": "metal:titanium:bead_blast",
+   "color": [
+    0.54,
+    0.5,
+    0.45
+   ]
+  },
+  "enc:translucent_gray": {
+   "name": "Translucent Smoked Grey (cover)",
+   "catalog": "Enclosure/Frosted & Diffusers",
+   "tags": [
+    "florence",
+    "project-tuned"
+   ],
+   "family": "translucent",
+   "color": [
+    0.70196,
+    0.70196,
+    0.70196
+   ]
+  },
+  "legacy:silk_white": {
+   "name": "White Silkscreen",
+   "catalog": "PCB/Silkscreen",
+   "tags": [
+    "legacy"
+   ],
+   "family": "",
+   "color": [
+    0.98039,
+    0.98039,
+    0.98039
+   ]
+  },
+  "legacy:wire_copper": {
+   "name": "Wire Copper",
+   "catalog": "Components/Wire & Leads",
+   "tags": [
+    "legacy"
+   ],
+   "family": "",
+   "color": [
+    0.47932,
+    0.17144,
+    0.0331
+   ]
+  },
+  "legacy:wire_gold": {
+   "name": "Wire gold",
+   "catalog": "Components/Wire & Leads",
+   "tags": [
+    "legacy"
+   ],
+   "family": "",
+   "color": [
+    0.77886,
+    0.68197,
+    0.14502
+   ]
+  },
+  "enc:zinc_diecast": {
+   "name": "Zinc Die-cast (raw)",
+   "catalog": "Enclosure/Metals",
+   "tags": [
+    "metal",
+    "steel",
+    "cast"
+   ],
+   "family": "metal:steel:cast",
+   "color": [
+    0.56,
+    0.57,
+    0.58
+   ]
+  }
+ }
+}
