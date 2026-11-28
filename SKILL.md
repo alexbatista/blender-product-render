@@ -26,6 +26,10 @@ import bpr_inspect; importlib.reload(bpr_inspect); result = bpr_inspect.run()
   — put its `scripts` subfolder on `sys.path` from execute_blender_code; read the reference
   docs there (stage them in Cowork, or Read them directly in Claude Code). If this copy of
   SKILL.md is the only file you have, that folder is where everything else lives.
+- The canonical, always-current copy is the GitHub repo
+  https://github.com/alexbatista/blender-product-render (the folder above is its clone). If the
+  scripts bundled with this skill lack a module this file mentions (e.g. `bpr_mesh`,
+  `bpr_normals`, `bpr_reference`), use the workstation folder or the repo.
 - Skill folder on the same machine as Blender (Claude Code locally): use the skill's own path.
 - Skill in a cloud session, Blender on the user's computer (Cowork): zip `scripts/`, send it with
   SendUserFile, write it to a folder on the device with device_commit_files, extract it there
@@ -105,6 +109,13 @@ treat it as the spec:
 
 Several references → find what they share (that is the brief) and note where they disagree.
 Never copy a reference's logo, text or a recognisable branded product into the render.
+
+### Alex's taste (review feedback)
+
+High-key must not look washed out: keep a clear light/shadow side and a backdrop that falls off
+toward the corners — reduce fill before raising exposure. Plastic texture should read. Logo
+letters/icons (`INLAY_*`) get dark ink by default (`inlay="source"` keeps the CAD metal).
+Florence enclosures default to injection-moulded VDI 30; use FDM when asked.
 
 ## Things that silently ruin product renders (and the fix built into the scripts)
 
