@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: enclosure-highkey-hero-and-logo-macro
+expected_outcome: |
+  A saved .blend with the Fusion OBJ split into separate parts at real scale (~118 mm wide),
+  injection-moulded plastic materials with micro texture and edge bevel, a seamless light-grey
+  backdrop, a multi-light studio rig, a long-lens hero camera on the +Y (front) side and a macro
+  camera aimed at the logo, plus two PNG renders: a bright high-key hero and a logo close-up.
+context:
+  scaffold_script: place-files.sh

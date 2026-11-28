@@ -1,0 +1,10 @@
+schema_version: "1.1"
+name: pcb-florence-studio-hero
+expected_outcome: |
+  A saved .blend where the Altium PCB is at real scale (≈75×67 mm, Z-up, component side up),
+  objects are grouped into named collections, component bodies no longer sit coplanar with the
+  solder-mask plane, solder geometry exists on the top-side pads, the mask material is green and
+  glossy with gold (ENIG) pads, a studio rig and camera exist, and a PNG render shows a green
+  board that is neither blown out nor black.
+context:
+  scaffold_script: place-files.sh

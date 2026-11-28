@@ -1,0 +1,104 @@
+# PCB rendering
+
+## Physical layer model (what the shaders imitate)
+
+| Layer | Real thickness | Look | Material in bpr_pcb |
+|---|---|---|---|
+| FR4 core | 0.8–1.6 mm | translucent yellow-green epoxy/glass; edge shows weave striations | `PCB_FR4` (SSS + 180 µm striation) |
+| Copper | 18–70 µm (1 oz = 35 µm) | under mask: micro-etched, darker, rough | `PCB_Copper_UnderMask` |
+| Solder mask (LPI) | 10–30 µm over copper | pigmented, semi-translucent film; glossy/satin/matte | `PCB_Mask_<colour>_<finish>` |
+| Surface finish | ENIG 3–6 µm Ni + 0.05 µm Au; HASL uneven 1–40 µm | ENIG satin gold, HASL lumpy bright tin, OSP copper | `PCB_Finish_<finish>` |
+| Silkscreen | 10–25 µm ink | matte white epoxy, slightly raised | `PCB_Silk_<colour>` |
+| Solder joints | fillet 0.05–0.4 mm | bright satin SAC alloy, concave meniscus | `PCB_Solder` |
+
+Why traces show through mask: the film transmits part of the light diffusely. Over copper
+(bright) more comes back than over bare FR4 (dark), so traces read lighter/warmer. The mask
+shader models this with *tinted translucency* + pigment diffuse + Fresnel gloss coat. A
+Transparent BSDF is wrong: it shows copper as shiny metal through tinted glass.
+
+Mask colours available (`MASK_COLORS`): green, dark_green, black, matte_black, blue, red,
+white, purple, yellow; finishes glossy/satin/matte. Black and white masks are nearly opaque
+(traces barely visible) — true to life. Finishes: ENIG, ENEPIG, HASL, IMMERSION_SILVER, OSP,
+BARE_COPPER. Tented vias (covered by mask) are detected by ray-casting the mask and keep the
+under-mask copper material; exposed vias get the finish.
+
+## Exporter quirks
+
+**Altium OBJ** (Alex's usual path): thousands of objects named `Via`, `Track`, `Arc`,
+`PolyRegion`, `Pad`, `TPn`, `FIDn`, `Net…`, `+VBUS`, `Silk`, `Core`, `Solder_Top/Bottom`
+(= mask planes, zero thickness), `ComponentBody` with flat colours `mat_19…mat_53`. Units are
+centimetres; the board arrives standing (thin axis Y) with the top side toward −Y. Component
+bottoms sit on or a few µm under the mask/silk planes → z-fighting. `bpr_inspect` recognises it
+(`source_guess = altium_obj`) and `bpr_normalize(kind="pcb")` fixes units/orientation.
+
+**KiCad**: best path is pcb2blender (`.pcb3d`, File > Import) — it already ships a PCB shader
+with real mask/silk/copper textures and solder; then skip classification and only do
+normalise (often unnecessary), studio, camera. KiCad VRML/GLB exports are like Altium but with
+`F.Cu/B.Cu`-style names; classification falls back to material names and geometry.
+
+**Fusion Electronics**: export the 3D PCB as OBJ/FBX; behaves like a generic product; mask/silk
+are often merged into one textured body — keep its image textures (components with image
+materials are classified `keep`).
+
+## Classification
+
+`classify()` tags each object with `bpr_class` (CORE, MASK, SILK, COPPER, PAD, TESTPOINT,
+FIDUCIAL, VIA, COMPONENT), `bpr_side` (T/B/THRU, from the board mid-plane) and, for components,
+`bpr_family` from the flat EDA colour:
+
+| Family | Typical EDA colour | Material |
+|---|---|---|
+| epoxy_black | black/very dark | IC mould compound, VDI24, no SSS |
+| plastic_dark | dark grey | connector housings |
+| plastic_natural | cream/beige, very light | JST-style nylon, SSS |
+| plastic_white | neutral white | white plastic |
+| ceramic_tan | tan/brown, mid value | MLCC bodies |
+| metal_tin | light grey, *bluish* light grey | pins, terminations, leads |
+| metal_nickel | (manual) | shield cans, USB shells |
+| gold | saturated yellow/ochre | gold contacts |
+| colored_plastic | anything saturated | keeps hue (LEDs, buttons, coloured connectors) |
+| led_lens | name contains LED/lens | clear lens |
+
+The table returned by `classify()` (`component_material_families`) should be shown to the user
+when colours are ambiguous; override with `o["bpr_family"] = "metal_nickel"` before
+`assign_materials`. The Quectel/SIM-type modules with image labels are preserved.
+
+## Layer stack fix (the black lines)
+
+Coincident faces make Cycles pick a different surface per sample → black/stripy lines.
+`fix_layer_stack()` enforces, per side: copper < pads (+3 µm) < mask (≥ +10 µm over the highest
+copper/pad) < silk (≥ +8 µm over mask) < components (seated +12 µm above the top-most flat layer
+if their bottom lies within the mask−80 µm … silk+5 µm window). Deeper (through-hole) or
+higher (stand-off) bodies are untouched. At 85 mm/30 cm a 12 µm lift is ~0.01 px.
+
+For any other product with coplanar artefacts (labels, decals, duplicated bodies) apply the same
+rule manually: move the smaller/upper object 10–20 µm along the shared face's normal.
+
+## Solder
+
+`add_solder()` builds one mesh per side:
+- **Toe fillet** for pads sticking out of a component body: concave wedge rising toward the
+  part, `z = H·u^1.8·√(1−|s|⁴)` (u along pad→component, s across), H = 0.45·min(part height,
+  pad length) clamped to 0.05–0.35 mm.
+- **Dome** (0.05 mm) for pads fully under the body (QFN/BGA/thermal pads).
+Test points and fiducials are left bare. THT joints (cones around pins on the bottom side) are
+not generated — add manually if the bottom is shown.
+
+## Lighting PCBs
+
+Glossy mask is a near-perfect flat mirror: anything in the camera's mirror direction becomes a
+white sheet (the glare guard handles rig lights; watch bright backdrops too). A grazing strip
+(5–10°) makes traces, silk and fillets read through relief; a large frontal-top softbox gives
+clean mask reflections without hot spots. Dark neutral backdrops (`pcb_hero`) make green/blue
+masks glow; light grey (`pcb_clean`) for documentation. Use `high_34` (45° elevation, 100 mm)
+for the board itself; `macro` on the MCU/module with f/2.8–4 for hero details.
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Board looks white/silver | glare from a light at the mirror angle, or exposure too high | `glare_guard=True`, lower `scale_lights(…, "rim")`, exposure −0.5 |
+| Mask looks black/flat | translucency path cut short | raise `transparent_max_bounces`, diffuse bounces ≥ 4 |
+| Stripes/black lines | coplanar faces | run `fix_layer_stack`, check `layer_levels` in inspect |
+| Solder floating/missing | pads joined before `add_solder`, or component not over pad | run order: classify → materials → fix → solder → organize |
+| Everything 100× too big | units not converted | `bpr_inspect` unit guess; pass `unit="cm"` explicitly |

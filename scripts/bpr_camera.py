@@ -1,0 +1,240 @@
+"""Product cameras: shot presets, auto-framing, physical depth of field, aspect presets.
+
+    import bpr_camera as C
+    C.create("hero_34")                         # 3/4 elevated, 85 mm, f/8, 4:5 portrait
+    C.create("macro", focus="CMP_epoxy_black_10.0x10.0mm", fstop=2.8)
+    C.create("top_down", aspect="1:1")
+    C.list_shots()
+
+Lens/f-stop are real because the scene is in real metres: 85 mm at f/8 on a 36 mm sensor
+behaves like the photograph you are trying to imitate. Long lenses (85–135 mm) keep product
+proportions honest; most of the reference set uses them. Wide lenses exaggerate the nearest
+corner and make small devices look like toys — avoid below 50 mm unless that is the intent.
+"""
+import bpy
+import math
+from mathutils import Vector
+from bpy_extras.object_utils import world_to_camera_view
+import bpr_util as U
+
+# shot: (azimuth° relative to the product FRONT, elevation°, lens mm, f-stop, roll°, margin, notes)
+# azimuth 0 = looking straight at the front face; +35 = camera swung to the product's left side
+# (viewer sees front + right-hand side of the product, the classic hero 3/4).
+SHOTS = {
+    "hero_34": (35, 22, 85, 8.0, 0, 1.18, "3/4 elevated hero; the default product angle (#11 #29 #45 #55 #183)"),
+    "hero_34_left": (-35, 22, 85, 8.0, 0, 1.18, "mirror of hero_34"),
+    "hero_low": (30, 6, 85, 8.0, 0, 1.2, "near eye-level, product feels monumental (#61 #73 #197)"),
+    "front": (0, 4, 135, 11.0, 0, 1.25, "straight-on, almost orthographic; spec sheets, glossy-floor shots (#170 #179 #203)"),
+    "side_profile": (90, 3, 135, 11.0, 0, 1.25, "silhouette/profile read"),
+    "top_down": (0, 89.9, 85, 8.0, 0, 1.2, "flat lay (#13 #14 #53 #85 #120)"),
+    "high_34": (40, 45, 100, 8.0, 0, 1.18, "looking down onto the top face; good for PCBs and control panels"),
+    "dutch_float": (30, 18, 85, 8.0, 14, 1.3, "tilted dynamic frame for levitating products (#7 #57 #94)"),
+    "macro": (30, 25, 120, 3.2, 0, 1.0, "detail crop with shallow focus (#2 #40 #58 #61 #65 #149 #182 #192)"),
+    "back_34": (145, 22, 85, 8.0, 0, 1.18, "rear 3/4: ports, labels, wall mount"),
+}
+FRONTS = {"-Y": -90.0, "+Y": 90.0, "-X": 180.0, "+X": 0.0}
+
+
+def front_azimuth():
+    """World azimuth (deg) of the product's front normal; stored on PRODUCT_ROOT['bpr_front']."""
+    root = bpy.data.objects.get("PRODUCT_ROOT")
+    f = root.get("bpr_front", "-Y") if root else "-Y"
+    return FRONTS.get(f, -90.0) if isinstance(f, str) else float(f)
+
+
+def set_front(axis="-Y"):
+    """Declare which world axis the product's front faces (-Y, +Y, -X, +X or an azimuth in deg)."""
+    root = bpy.data.objects.get("PRODUCT_ROOT")
+    if root is None:
+        raise RuntimeError("Run bpr_normalize first (creates PRODUCT_ROOT)")
+    root["bpr_front"] = axis
+    return {"front": axis, "azimuth": front_azimuth()}
+ASPECTS = {"4:5": (1080, 1350), "1:1": (1440, 1440), "3:4": (1200, 1600), "16:9": (1920, 1080),
+           "9:16": (1080, 1920), "3:2": (1800, 1200), "2:3": (1200, 1800), "4k": (3840, 2160)}
+
+
+def list_shots():
+    return {k: v[-1] for k, v in SHOTS.items()}
+
+
+def set_aspect(aspect="4:5", scale=None):
+    """Set the resolution for an aspect preset. scale=None keeps the current resolution %
+    (so a deliberately low preview percentage is never silently reset to 100)."""
+    r = bpy.context.scene.render
+    r.resolution_x, r.resolution_y = ASPECTS[aspect]
+    if scale is not None:
+        r.resolution_percentage = scale
+
+
+def _fit_distance(cam, objs, center, direction, margin):
+    """Binary-search the distance at which every bbox corner fits inside the frame × margin."""
+    sc = bpy.context.scene
+    corners = []
+    for o in objs:
+        corners += [o.matrix_world @ Vector(c) for c in o.bound_box]
+    lo, hi = 0.0, 1.0
+    info = U.bbox_info(objs)
+    hi = max(info["diag"] * 20, 0.05)
+    for _ in range(40):
+        mid = (lo + hi) / 2
+        cam.location = center + direction * mid
+        U.look_at(cam, center)
+        U.refresh()
+        ok = True
+        for p in corners:
+            v = world_to_camera_view(sc, cam, p)
+            half = 0.5 / margin
+            if v.z <= 0 or abs(v.x - 0.5) > half or abs(v.y - 0.5) > half:
+                ok = False
+                break
+        if ok:
+            hi = mid
+        else:
+            lo = mid
+    return hi
+
+
+def create(shot="hero_34", target=None, name=None, lens=None, fstop=None, az=None, el=None,
+           roll=None, margin=None, aspect="4:5", focus=None, shift=(0.0, 0.0), dof=True, make_active=True):
+    """Create/replace a camera for `shot`, framed on `target` (default: all product meshes).
+
+    focus: object name or world point for the focus empty (default: product centre, or the
+    nearest point of the bbox to the camera for 'macro'). shift: lens shift (x, y) for
+    off-centre compositions that keep perspective (negative space on one side).
+    """
+    a0, e0, l0, f0, r0, m0, _ = SHOTS[shot]
+    az = a0 if az is None else az
+    el = e0 if el is None else el
+    lens = l0 if lens is None else lens
+    fstop = f0 if fstop is None else fstop
+    roll = r0 if roll is None else roll
+    margin = m0 if margin is None else margin
+    set_aspect(aspect)
+    objs = U.resolve_objects(target) if target else [o for o in bpy.context.scene.objects
+                                                     if o.type == "MESH" and not o.name.startswith("STUDIO_")]
+    U.refresh()
+    info = U.bbox_info(objs)
+    c = info["center"]
+    name = name or f"CAM_{shot}"
+    cd = bpy.data.cameras.get(name) or bpy.data.cameras.new(name)
+    cam = bpy.data.objects.get(name)
+    if cam is None:
+        cam = bpy.data.objects.new(name, cd)
+        U.ensure_collection("CAMERAS").objects.link(cam)
+    cd.lens = lens
+    cd.sensor_width = 36.0
+    cd.sensor_fit = "AUTO"
+    cd.shift_x, cd.shift_y = shift
+    cd.clip_start = max(info["max_dim"] / 200.0, 1e-4)
+    cd.clip_end = max(info["max_dim"] * 200.0, 10.0)
+    direction = U.spherical(Vector(), 1.0, front_azimuth() + az, el).normalized()
+    if shot == "macro" and margin == 1.0:
+        # Frame the detail, not the product: aim at the focus feature and fill ~1.6× its size,
+        # but never closer than the product's own bounding box allows (a camera inside the part
+        # renders white) nor than a lens-proportional close-focus distance.
+        if isinstance(focus, str) and bpy.data.objects.get(focus):
+            fi = U.bbox_info(U.resolve_objects(focus))
+            aim, feat = fi["center"], max(fi["max_dim"], info["max_dim"] * 0.08)
+        elif focus is not None and not isinstance(focus, str):
+            aim, feat = Vector(focus), info["max_dim"] * 0.25
+        else:
+            aim, feat = c, info["max_dim"] * 0.35
+        fov = 2 * math.atan(18.0 / lens)
+        dist = max(feat * 1.6 / 2 / math.tan(fov / 2), lens / 1000.0 * 1.2)
+        cam.location = aim + direction * dist
+        for _ in range(60):   # step back until outside the product's bbox (plus a small gap)
+            p = cam.location
+            gap = info["max_dim"] * 0.03
+            inside = all(info["min"][i] - gap <= p[i] <= info["max"][i] + gap for i in range(3))
+            if not inside:
+                break
+            cam.location = p + direction * info["max_dim"] * 0.05
+        U.look_at(cam, aim)
+        c = aim
+    else:
+        _fit_distance(cam, objs, c, direction, margin)
+    if roll:
+        cam.rotation_euler.rotate_axis("Z", math.radians(roll))
+
+    if dof:
+        fe = bpy.data.objects.get(name + "_focus") or bpy.data.objects.new(name + "_focus", None)
+        if fe.name not in U.ensure_collection("CAMERAS").objects:
+            U.ensure_collection("CAMERAS").objects.link(fe)
+        fe.empty_display_size = info["max_dim"] * 0.05
+        if isinstance(focus, str) and bpy.data.objects.get(focus):
+            fe.location = U.bbox_info([bpy.data.objects[focus]])["center"]
+        elif focus is not None and not isinstance(focus, str):
+            fe.location = Vector(focus)
+        elif shot == "macro":
+            # nearest bbox corner region to the camera: crisp leading edge, soft fall-off behind
+            near = min((Vector((x, y, z)) for x in (info["min"].x, info["max"].x)
+                        for y in (info["min"].y, info["max"].y) for z in (info["min"].z, info["max"].z)),
+                       key=lambda p: (p - cam.location).length)
+            fe.location = near.lerp(c, 0.35)
+        else:
+            fe.location = c
+        cd.dof.use_dof = True
+        cd.dof.focus_object = fe
+        cd.dof.aperture_fstop = fstop
+        cd.dof.aperture_blades = 7
+    else:
+        cd.dof.use_dof = False
+    if make_active:
+        bpy.context.scene.camera = cam
+    U.refresh()
+    dist = (cam.location - c).length
+    return U.report(camera=cam.name, lens_mm=lens, fstop=fstop, distance_mm=dist * 1000, az=az, el=el,
+                    resolution=list(ASPECTS[aspect]), note=SHOTS[shot][-1])
+
+
+def orientation_sheet(path, size=420):
+    """Render four quick Workbench views (front/right/back/left per the current front setting)
+    into one image so you can identify the real front before framing hero shots."""
+    import os
+    sc = bpy.context.scene
+    old = (sc.render.engine, sc.camera, sc.render.resolution_x, sc.render.resolution_y, sc.render.filepath)
+    sc.render.engine = "BLENDER_WORKBENCH"
+    sc.display.shading.light = "STUDIO"; sc.display.shading.color_type = "MATERIAL"
+    sc.display.shading.show_cavity = True
+    files = []
+    for label, az in (("front", 0), ("right", 90), ("back", 180), ("left", -90)):
+        create("front", az=az, el=12, aspect="1:1", dof=False, name="CAM_orient", lens=70)
+        sc.render.resolution_x = sc.render.resolution_y = size
+        f = os.path.join(os.path.dirname(path), f"_orient_{label}.png")
+        sc.render.filepath = f
+        bpy.ops.render.render(write_still=True)
+        files.append(f)
+    sc.render.engine, sc.camera, sc.render.resolution_x, sc.render.resolution_y, sc.render.filepath = old
+    ob = bpy.data.objects.get("CAM_orient")
+    if ob:
+        bpy.data.objects.remove(ob, do_unlink=True)
+    imgs = [bpy.data.images.load(f) for f in files]
+    import numpy as np
+    w = h = size
+    sheet = np.zeros((h, w * 4, 4), dtype=np.float32)
+    for i, im in enumerate(imgs):
+        sheet[:, i * w:(i + 1) * w, :] = np.array(im.pixels[:], dtype=np.float32).reshape(h, w, 4)
+    out = bpy.data.images.new("orient_sheet", w * 4, h, alpha=True)
+    out.pixels = sheet.ravel()
+    out.filepath_raw = path; out.file_format = "PNG"; out.save()
+    for im in imgs:
+        bpy.data.images.remove(im)
+    bpy.data.images.remove(out)
+    return {"sheet": path, "order": ["front", "right", "back", "left"], "front_axis": bpy.data.objects["PRODUCT_ROOT"].get("bpr_front", "-Y") if bpy.data.objects.get("PRODUCT_ROOT") else "-Y"}
+
+
+def rig_orbit(camera=None, target=None):
+    """Parent the camera to a pivot Empty at the product centre (for orbit/arc animations)."""
+    cam = camera and bpy.data.objects.get(camera) or bpy.context.scene.camera
+    objs = U.resolve_objects(target) if target else [o for o in bpy.context.scene.objects
+                                                     if o.type == "MESH" and not o.name.startswith("STUDIO_")]
+    c = U.bbox_info(objs)["center"]
+    piv = bpy.data.objects.get(cam.name + "_pivot") or bpy.data.objects.new(cam.name + "_pivot", None)
+    if piv.name not in U.ensure_collection("CAMERAS").objects:
+        U.ensure_collection("CAMERAS").objects.link(piv)
+    piv.location = c
+    U.refresh()
+    mw = cam.matrix_world.copy()
+    cam.parent = piv
+    cam.matrix_world = mw
+    return {"pivot": piv.name}

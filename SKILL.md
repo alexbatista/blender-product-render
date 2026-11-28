@@ -1,0 +1,148 @@
+---
+name: blender-product-render
+description: Studio-quality product renders and product animations in Blender (Cycles) for electronics — PCB shading (solder mask, copper/ENIG, silkscreen, solder fillets, FR4), enclosure shading (injection-moulded VDI textures, FDM prints, anodised/brushed metal, translucent light pipes), studio lighting rigs, product cameras and animation (turntable, orbit, push-in, exploded view, float, light sweep). Use whenever the user wants to render, light, shade, stage, photograph or animate a product, PCB, board, case, enclosure or device in Blender — including fixing an imported OBJ/STEP/KiCad/Altium/Fusion model (wrong scale, messy object names, black z-fighting lines, missing solder), even if they only say "make this look real", "studio shot", "product shot" or "hero image", or hand over a reference picture to match.
+---
+
+# Blender product render
+
+Turn a CAD/EDA export into a studio product image or film that looks photographed, using
+tested bpy modules in `scripts/` driven through the Blender MCP (or any Python access to Blender).
+The default look is Alex's reference style (see `references/visual-language.md`): bright seamless
+studio, monochrome/tone-on-tone backdrops, large soft sources, long lenses, macro detail crops,
+floating and exploded compositions.
+
+## Execution model — read first
+
+**Where the scripts run.** All modules are plain bpy and import each other, so put the
+`scripts/` folder on `sys.path` inside Blender and call functions:
+
+```python
+import sys, importlib; sys.path.insert(0, r"<scripts dir on the Blender machine>")
+import bpr_inspect; importlib.reload(bpr_inspect); result = bpr_inspect.run()
+```
+
+- **Alex's workstation (redribbon)**: the full skill folder is installed at
+  `C:\Users\alex_\OneDrive\Renders\BLENDER\Referencias para Skill\blender-product-render\`
+  — put its `scripts` subfolder on `sys.path` from execute_blender_code; read the reference
+  docs there (stage them in Cowork, or Read them directly in Claude Code). If this copy of
+  SKILL.md is the only file you have, that folder is where everything else lives.
+- Skill folder on the same machine as Blender (Claude Code locally): use the skill's own path.
+- Skill in a cloud session, Blender on the user's computer (Cowork): zip `scripts/`, send it with
+  SendUserFile, write it to a folder on the device with device_commit_files, extract it there
+  with `zipfile` from execute_blender_code, then use that folder. Do this once per session and
+  again after you edit a script.
+- No Blender reachable (or for evals): `pip install bpy==<user's version>` in a venv and run the
+  same modules headless (CPU only, keep previews small).
+
+**Protect the user's session.** Inspect first (read-only). Before the first destructive step
+(normalise/classify/join) check `bpy.data.is_dirty`/filepath: if the work is unsaved, ask to save or
+work on a copy. For long jobs (renders, joins of thousands of objects) use the background pattern:
+`bpr_render.background()` saves a copy and renders with `bpy.app.binary_path --background` in a
+separate process, so the MCP call returns at once and the UI never freezes. Poll with
+`bpr_render.job_status()`. The same subprocess trick works for any test you want to run on a copy.
+
+**Previews are not finals.** `bpr_camera.create()` keeps the current resolution %, so set a low
+percentage for look-dev and raise it only for finals. Micro textures (VDI grain, FDM layers)
+only resolve at full resolution in macro shots — judge them there, not in small previews.
+
+**MCP limits.** One call ≈ 45 s max. Return small JSON (`result = {...}`); every bpr function
+already returns a compact report. Read images by rendering to a file in a connected folder,
+staging it, and viewing it — do look at your previews, numbers don't show glare or z-fighting.
+
+## Pipeline
+
+Work stage by stage; after each visual stage render a small preview and check it against the
+checklist at the end. Ask the user only what the scene can't tell you (marked **ASK**).
+
+| # | Stage | Call | Details |
+|---|-------|------|---------|
+| 0 | Inspect | `bpr_inspect.run()` | source exporter guess, units, thin axis, layer heights, materials |
+| 1 | Import (if needed) | `bpr_import.import_file(path, split="loose")` | OBJ/FBX/GLB/STL/STEP/pcb3d; splits merged CAD bodies |
+| 2 | Normalise | `bpr_normalize.run(kind="pcb"\|"product", front="-Y")` | metres, Z-up, grounded, origins centred, `PRODUCT_ROOT` |
+| 3 | Identify front | `bpr_camera.orientation_sheet(path)` → look → `bpr_camera.set_front("+Y")` | **ASK** if ambiguous |
+| 4a | PCB | `bpr_pcb.classify()` → `assign_materials()` → `fix_layer_stack()` → `add_solder()` → `organize()` | `references/pcb.md` |
+| 4b | Enclosure | `bpr_import.name_parts()` → `separate_coplanar()` → `bpr_materials.assign_from_source_names(objs, process=…)` | `references/materials.md`; **ASK** moulded vs printed, colours/finishes; show the part-name table and rename what the heuristics got wrong |
+| 5 | Camera | `bpr_camera.create("hero_34", aspect="4:5")` | `references/camera.md` |
+| 6 | Studio | `bpr_studio.build("soft_highkey")` | after the camera (lights are placed camera-relative); `references/lighting.md` |
+| 7 | Look-dev loop | `bpr_render.configure("preview")` + `preview()` / `background()` | tweak with `scale_lights(f, role)`, exposure, materials |
+| 8 | Animation | `bpr_anim.*` | `references/animation.md` |
+| 9 | Final | `bpr_render.configure("final"\|"animation")` + `background()` | `references/render.md` |
+
+Order inside 4a matters: materials are assigned per object before joining (joins keep per-face
+materials) and solder is built from individual pads. Re-running a stage on an already processed
+scene is not supported for `normalize`/`organize` — re-import instead.
+
+### Choosing the look
+
+Map the user's words (or their reference images) to a preset + shot; `bpr_studio.list_presets()`
+and `bpr_camera.list_shots()` print them. Defaults when the user gives no direction:
+enclosure → `soft_highkey` + `hero_34`; PCB → `pcb_hero` + `high_34` (and offer `pcb_clean`).
+If the user supplies new references, analyse them the way `references/visual-language.md` does
+(background tone, source size/direction, contrast, lens, angle, crop) and pick or extend a preset.
+
+### Reference-image mode (the user hands you a picture)
+
+When the user gives a reference image ("quero algo assim", a Pinterest pin, a competitor photo),
+treat it as the spec:
+
+1. **Look at it** and write down what the numbers can't give: camera angle and height, lens feel
+   (perspective, compression), crop, material and finish, mood, props.
+2. **Measure it**: `bpr_reference.analyze(path)` → backdrop colour/gradient/vignette, how much of
+   the frame the product fills and where it sits, tonal contrast inside the product, which side
+   the key is on, contact shadow vs floating, plus a `recipe` (preset, bg, aspect, margin, lens
+   shift, mirror_lights, look, fill_scale).
+3. **Apply**: `bpr_reference.apply_recipe(rec, shot=..., az=..., el=..., lens=...)` — pass the
+   angle/lens you judged by eye as camera overrides. Use `levitate` if `floating` is true, a
+   macro shot if the product bleeds off the frame.
+4. **Iterate**: render a preview, then `bpr_reference.compare(ref, render, sheet)` → side-by-side
+   sheet + deltas + hints (flatter/harsher, backdrop brighter/darker, product too small, key on
+   the wrong side). Look at the sheet; stop when both read alike as thumbnails.
+5. Say which aspects you matched and which you deliberately didn't (e.g. a lifestyle prop).
+
+Several references → find what they share (that is the brief) and note where they disagree.
+Never copy a reference's logo, text or a recognisable branded product into the render.
+
+## Things that silently ruin product renders (and the fix built into the scripts)
+
+- **Wrong scale** → DOF, SSS, texture grain and light falloff all wrong. Normalise to metres.
+- **Coplanar faces** (EDA mask plane vs component bottoms/silk; logo letters, icons, LED
+  diffusers flush with a housing face) → black stripes that change per sample.
+  `bpr_pcb.fix_layer_stack` and `bpr_import.separate_coplanar` lift by µm along the face normal.
+- **Light in the camera's mirror direction** → white sheet of glare over glossy flat tops.
+  `build(glare_guard=True)` swings such lights away and reports it.
+- **Area-light Spread concentrates power** in Cycles (75° ≈ 4×, 45° ≈ 6.6× on-axis). The rig
+  compensates (`SPREAD_GAIN`); remember it when adding lights by hand.
+- **Lights left over from the import** at the old scale swamp the rig; `build()` parks them.
+- **Razor CAD edges** → render looks like CAD. Library shaders include a Bevel node (0.2–0.5 mm).
+- **`matrix_world` is stale after Python edits** → wrong bboxes. Call `bpr_util.refresh()`.
+- Blender 5.x API changes (slotted actions, `use_nodes`, AgX look names): see
+  `references/blender5-notes.md`.
+
+## Verification checklist (look at every preview)
+
+1. Exposure: white parts just below clipping with visible shading; backdrop separates from the
+   product (high-key backdrop ~#E0–E8, dark presets ≤ #1A).
+2. No glare sheets on flat glossy surfaces; no black/stripy lines (z-fighting); no fireflies.
+3. Materials read correctly at delivery size: mask green (not white), traces faintly lighter,
+   gold pads, solder bright, plastic texture visible only up close.
+4. Framing: product fills ~60–75 % of the frame (hero) with breathing room; focus where intended.
+5. Matches the chosen reference category (compare side by side if the user gave references).
+
+Report what you changed and show the preview. Keep the user's scene organised: everything the
+skill creates is prefixed (`STUDIO_`, `CAM_`, `PCB_`, `CMP_`, `SRC_`) and grouped in collections.
+
+## Reference files
+
+- `scripts/bpr_reference.py` — reference-image analysis, recipe and compare sheet (see above).
+- `references/visual-language.md` — Alex's 200-image reference library distilled: categories,
+  lighting/camera/CMF patterns, which preset reproduces which images (IDs).
+- `references/pcb.md` — board layer model, exporter quirks (Altium OBJ, KiCad/pcb2blender), mask
+  physics, finishes, solder, z-fight rules, troubleshooting.
+- `references/materials.md` — enclosure/component material library, VDI table, FDM, metals,
+  CAD-appearance mapping, CMF tips.
+- `references/lighting.md` — product lighting principles, preset anatomy, tuning recipes.
+- `references/camera.md` — lenses, shot list, DOF, composition, aspect ratios.
+- `references/animation.md` — shot grammar, timing/easing, recipes for every bpr_anim function,
+  video references.
+- `references/render.md` — Cycles settings, AgX looks, denoise, output formats, background jobs.
+- `references/blender5-notes.md` — API gotchas verified on 5.2 LTS.
