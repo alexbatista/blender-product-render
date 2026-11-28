@@ -8,6 +8,7 @@ Run after bpr_normalize (board flat, top side +Z, metres):
     P.fix_layer_stack()                      # removes the coplanar "black line" artefacts
     P.add_solder()                           # solder menisci on pads under components
     P.organize(join=True)                    # rename + collections, joins copper/silk/vias per side
+    # then validate: bpr_zfight.resolve() until clean (overlaps *inside* a layer, e.g. silk corners)
 
 Order matters: materials are assigned per object *before* joining (join keeps per-face
 materials), and solder is generated from individual pad objects.

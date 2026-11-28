@@ -29,7 +29,7 @@ import bpr_inspect; importlib.reload(bpr_inspect); result = bpr_inspect.run()
 - The canonical, always-current copy is the GitHub repo
   https://github.com/alexbatista/blender-product-render (the folder above is its clone). If the
   scripts bundled with this skill lack a module this file mentions (e.g. `bpr_mesh`,
-  `bpr_normals`, `bpr_reference`), use the workstation folder or the repo.
+  `bpr_normals`, `bpr_reference`, `bpr_zfight`), use the workstation folder or the repo.
 - Skill folder on the same machine as Blender (Claude Code locally): use the skill's own path.
 - Skill in a cloud session, Blender on the user's computer (Cowork): zip `scripts/`, send it with
   SendUserFile, write it to a folder on the device with device_commit_files, extract it there
@@ -68,8 +68,9 @@ checklist at the end. Ask the user only what the scene can't tell you (marked **
 | 2d | **Fix normals** | `bpr_normals.fix_normals(target)` (dry run: `report_normals()`) | after repair; PCBs: after `bpr_pcb.classify()` (single-sided layers oriented by side tag) |
 | 2e | **Surface smoothing** | `bpr_mesh.smooth(target, plan=…)` then `shading_diagnostic(path)` | modifier stack per object: flat layers / Weighted Normal / Bevel + Weighted Normal / Subdivision / Remesh+Subd (all `BPR_*`, non-destructive); **look at the MatCap diagnostic** before shading |
 | 3 | Identify front | `bpr_camera.orientation_sheet(path)` → look → `bpr_camera.set_front("+Y")` | **ASK** if ambiguous |
-| 4a | PCB | `bpr_pcb.classify()` → `bpr_mesh.repair()` → `bpr_normals.fix_normals()` → `bpr_mesh.smooth()` → `assign_materials()` → `fix_layer_stack()` → `add_solder()` → `organize()` | `references/pcb.md` |
-| 4b | Enclosure | `bpr_import.name_parts()` → `separate_coplanar()` → `bpr_materials.assign_from_source_names(objs, process=…)` | `references/materials.md`; **ASK** moulded vs printed, colours/finishes; show the part-name table and rename what the heuristics got wrong |
+| 4a | PCB | `bpr_pcb.classify()` → `bpr_mesh.repair()` → `bpr_normals.fix_normals()` → `bpr_mesh.smooth()` → `assign_materials()` → `fix_layer_stack()` → `add_solder()` → `organize()` → **4c** | `references/pcb.md` |
+| 4b | Enclosure | `bpr_import.name_parts()` → `separate_coplanar()` → `bpr_materials.assign_from_source_names(objs, process=…)` → **4c** | `references/materials.md`; **ASK** moulded vs printed, colours/finishes; show the part-name table and rename what the heuristics got wrong |
+| 4c | **Coplanar validation** | loop `r = bpr_zfight.resolve()` until `r["clean"]` or not `r["more"]`, then `bpr_zfight.scan()` | mandatory after any layer/coplanar fix: exact scan for visible overlaps that remain (silk corners, shared outline edges, pad vs pour, sub-bodies) + automatic stagger/shrink + targeted pass; **report the final scan**; survivors → `check_camera(at_mm)` + macro preview + manual fix; `references/pcb.md` |
 | 5 | Camera | `bpr_camera.create("hero_34", aspect="4:5", projection="perspective")` | perspective is the default (it is what real cameras do); **ASK**/offer `projection="orthographic"` for technical, spec-sheet or exploded-diagram output; `references/camera.md` |
 | 6 | Studio | `bpr_studio.build("soft_highkey")` | after the camera (lights are placed camera-relative); `references/lighting.md` |
 | 7 | Look-dev loop | `bpr_render.configure("preview")` + `preview()` / `background()` | tweak with `scale_lights(f, role)`, exposure, materials |
@@ -131,7 +132,10 @@ Florence enclosures default to injection-moulded VDI 30; use FDM when asked.
   normals; `bpr_normalize` already re-winds objects baked with a mirroring transform.
 - **Coplanar faces** (EDA mask plane vs component bottoms/silk; logo letters, icons, LED
   diffusers flush with a housing face) → black stripes that change per sample.
-  `bpr_pcb.fix_layer_stack` and `bpr_import.separate_coplanar` lift by µm along the face normal.
+  `bpr_pcb.fix_layer_stack` and `bpr_import.separate_coplanar` lift by µm along the face normal;
+  overlaps *inside* a layer (silk segments crossing at outline corners, two outlines sharing an
+  edge, pad vs pour) survive that and show as black dots/lines — `bpr_zfight` finds them
+  exactly, fixes them and re-validates. Never declare the model clean without a clean `scan()`.
 - **Light in the camera's mirror direction** → white sheet of glare over glossy flat tops.
   `build(glare_guard=True)` swings such lights away and reports it.
 - **Area-light Spread concentrates power** in Cycles (75° ≈ 4×, 45° ≈ 6.6× on-axis). The rig
@@ -146,7 +150,8 @@ Florence enclosures default to injection-moulded VDI 30; use FDM when asked.
 
 1. Exposure: white parts just below clipping with visible shading; backdrop separates from the
    product (high-key backdrop ~#E0–E8, dark presets ≤ #1A).
-2. No glare sheets on flat glossy surfaces; no black/stripy lines (z-fighting); no fireflies.
+2. No glare sheets on flat glossy surfaces; no black/stripy lines or corner dots (z-fighting —
+   `bpr_zfight.scan()` reports `clean: True`); no fireflies.
 3. Materials read correctly at delivery size: mask green (not white), traces faintly lighter,
    gold pads, solder bright, plastic texture visible only up close.
 4. Framing: product fills ~60–75 % of the frame (hero) with breathing room; focus where intended.
@@ -158,6 +163,7 @@ skill creates is prefixed (`STUDIO_`, `CAM_`, `PCB_`, `CMP_`, `SRC_`) and groupe
 ## Reference files
 
 - `scripts/bpr_reference.py` — reference-image analysis, recipe and compare sheet (see above).
+- `scripts/bpr_zfight.py` — coplanar-overlap scan, automatic repair loop, conflict camera.
 - `references/visual-language.md` — Alex's 200-image reference library distilled: categories,
   lighting/camera/CMF patterns, which preset reproduces which images (IDs).
 - `references/mesh.md` — mesh-quality checks, repair, modifier toolbox (Bevel, Weighted Normal,

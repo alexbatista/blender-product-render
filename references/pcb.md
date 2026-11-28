@@ -80,8 +80,39 @@ copper/pad) < silk (≥ +8 µm over mask) < components (seated +12 µm above the
 if their bottom lies within the mask−80 µm … silk+5 µm window). Deeper (through-hole) or
 higher (stand-off) bodies are untouched. At 85 mm/30 cm a 12 µm lift is ~0.01 px.
 
-For any other product with coplanar artefacts (labels, decals, duplicated bodies) apply the same
-rule manually: move the smaller/upper object 10–20 µm along the shared face's normal.
+## Coplanar validation (after the layer fix — always)
+
+`fix_layer_stack` separates *layers*; it cannot see overlaps *inside* a layer. Typical survivors
+on an Altium board, all rendering as black dots/lines: silk outline segments crossing at the
+corners of every courtyard rectangle, two outlines sharing an edge (R10|C33), pads coplanar
+with the copper pour around them, component sub-bodies (lead frame vs moulded body) sharing a
+face, pins filling their housing holes exactly. Run, after `organize()`:
+
+```python
+import bpr_zfight as Z
+while True:
+    r = Z.resolve()                 # one MCP-sized step; stagger / shrink the overlapping units
+    if r["clean"] or not r["more"]:
+        break
+Z.scan()                            # must report clean: True
+```
+
+- Detection is exact (coplanar within 1 µm *and* overlap area > 4 µm²) and checks visibility,
+  so overlaps no camera can see (via barrels in the core, copper bottoms in the 25 µm slot
+  Altium leaves above the core) are ignored rather than "fixed".
+- Fixes are graph-coloured staggers of 1.7 µm along the face normal (2–4 heights), shrinks of
+  4 µm for back-to-back contacts, and — if a few slivers ping-pong — one targeted shrink across
+  the conflict plane. Everything stays far below the 8–12 µm layer gaps.
+- Florence: ~11 000 visible overlaps → 0 in 12 steps; the black corner dots and shared-edge
+  lines on the silkscreen disappear (verified in macro renders).
+- Cost: one scan of a 1 M-triangle board takes ~20 s in a 2-core VM (much less on a
+  workstation); each `resolve()` call stops near `time_budget_s` (30 s) and says `more: True`.
+  If the MCP still times out, pass a smaller `time_budget_s` or a `target` collection.
+- If `remaining` is not empty (`stalled: True`), aim `Z.check_camera(item["at_mm"])` at each one,
+  render a macro preview, and fix by hand (move or shrink that piece by a few µm).
+
+For any other product with coplanar artefacts (labels, decals, duplicated bodies, inlays)
+`bpr_import.separate_coplanar` does the coarse lift and the same `bpr_zfight` loop validates it.
 
 ## Solder
 
@@ -109,5 +140,6 @@ for the board itself; `macro` on the MCU/module with f/2.8–4 for hero details.
 | Board looks white/silver | glare from a light at the mirror angle, or exposure too high | `glare_guard=True`, lower `scale_lights(…, "rim")`, exposure −0.5 |
 | Mask looks black/flat | translucency path cut short | raise `transparent_max_bounces`, diffuse bounces ≥ 4 |
 | Stripes/black lines | coplanar faces | run `fix_layer_stack`, check `layer_levels` in inspect |
+| Black dots at silk corners, lines between adjacent outlines | overlaps inside one layer | `bpr_zfight.resolve()` loop, then `scan()` must be clean |
 | Solder floating/missing | pads joined before `add_solder`, or component not over pad | run order: classify → materials → fix → solder → organize |
 | Everything 100× too big | units not converted | `bpr_inspect` unit guess; pass `unit="cm"` explicitly |

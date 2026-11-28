@@ -10,7 +10,8 @@ that looks photographed:
   mesh-quality analysis and repair (sliver triangles, split seams, degenerate/loose geometry),
   face normals repaired (inside-out bodies, mixed winding, mirrored parts), surface smoothing
   with modifiers (Weighted Normal, Bevel, Subdivision, Remesh) checked by a MatCap diagnostic,
-  coplanar faces separated (no more black z-fighting lines), Altium objects classified and joined
+  coplanar faces separated and then validated by an exact overlap scan that fixes whatever is
+  left (no black z-fighting dots or lines), Altium objects classified and joined
   into tidy collections.
 - **PCB shading** — semi-translucent LPI solder mask (traces show through), ENIG/HASL/OSP/silver
   finishes, silkscreen, FR4 edge with glass weave, generated solder fillets, component families
