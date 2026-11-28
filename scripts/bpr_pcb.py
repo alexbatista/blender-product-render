@@ -4,6 +4,7 @@ Run after bpr_normalize (board flat, top side +Z, metres):
 
     import bpr_pcb as P
     rep = P.classify()                       # tags every object, returns a summary + component colour table
+    # merged connectors (pins fused into the housing): bpr_parts.find_merged() → split_all()
     P.assign_materials(finish="ENIG", mask="green")
     P.fix_layer_stack()                      # removes the coplanar "black line" artefacts
     P.add_solder()                           # solder menisci on pads under components

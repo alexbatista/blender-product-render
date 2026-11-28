@@ -11,7 +11,8 @@ that looks photographed:
   face normals repaired (inside-out bodies, mixed winding, mirrored parts), surface smoothing
   with modifiers (Weighted Normal, Bevel, Subdivision, Remesh) checked by a MatCap diagnostic,
   coplanar faces separated and then validated by an exact overlap scan that fixes whatever is
-  left (no black z-fighting dots or lines), Altium objects classified and joined
+  left (no black z-fighting dots or lines), merged connector bodies split into plastic and
+  metal by shape (pins, SMD feet, tabs, shells), Altium objects classified and joined
   into tidy collections.
 - **PCB shading** — semi-translucent LPI solder mask (traces show through), ENIG/HASL/OSP/silver
   finishes, silkscreen, FR4 edge with glass weave, generated solder fillets, component families

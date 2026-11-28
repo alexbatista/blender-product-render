@@ -72,6 +72,38 @@ mask's Fresnel/translucency, FR4 SSS and solder gloss evaluate from the wrong si
 volume; the zero-thickness mask and silk planes (open shells) are oriented away from the board
 using their T/B side tag. Takes ~4 s for the whole board.
 
+## Merged component bodies (pins painted like the housing)
+
+Altium/KiCad models often arrive as one mesh with one colour per component: a pin header whose
+pins and bent SMD feet are welded into the housing, a box header whose pins are separate shells
+but carry the housing colour, a wire-to-board connector with flat blades and rolled hold-down
+tabs. Run after `classify()`, `bpr_mesh.repair()` and `bpr_normals.fix_normals()` — the
+wall-thickness rays need welded meshes with outward normals (raw Altium winding is mixed):
+
+```python
+import bpr_parts as PT
+rep = PT.find_merged()                        # candidates: object, metal faces, part kinds
+PT.preview(name, r"...\check.png")           # metal red, plastic grey — look at every one
+PT.split_metal(name, hint="pin_header")       # or PT.split_all(exclude=[...])
+```
+
+Shape rules (details in the module docstring): *bars* (both cross-section sides 0.08–0.9 mm,
+opposite faces, ≥ 3× longer than wide, repeated or reaching the board), *bent sheet* (walls
+< 0.32 mm with a second orientation or a rolled bend: shells, tabs), *repeated blades* (flat
+contacts in identical sets), *loose pin shells* (small repeated pieces). Flat single plates
+(substrates, labels) and printed text stay plastic.
+
+| User context | Call |
+|---|---|
+| "H2 é um pin header" | `split_metal("…", hint="pin_header")` → gold |
+| "contatos estanhados" / wire-to-board | `hint="wire_to_board"` or `finish="tin"` |
+| USB, SIM, shield cage | `hint="usb"` / `"sim"` / `"shielded"` → nickel shell |
+| "o MK1 não tem metal" | `split_all(exclude=["CMP_…MK1…"])` |
+| a region is wrong in the preview | `pin_mm=` / `sheet_mm=` or `split_metal(..., faces=[...])` |
+
+The metal goes into `<name>_METAL` (`bpr_class=COMPONENT`, metal `bpr_family`), so
+`assign_materials`, `organize`, explode animations and `bpr_zfight` treat it as its own part.
+
 ## Layer stack fix (the black lines)
 
 Coincident faces make Cycles pick a different surface per sample → black/stripy lines.
