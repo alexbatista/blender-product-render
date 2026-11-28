@@ -34,6 +34,14 @@ SHOTS = {
 }
 FRONTS = {"-Y": -90.0, "+Y": 90.0, "-X": 180.0, "+X": 0.0}
 
+# Projection. Real cameras are perspective (central projection through a lens), so that is the
+# default: it is what makes a render read as a photograph. Orthographic (parallel projection)
+# has no everyday physical equivalent — only telecentric lenses approximate it over a field no
+# larger than the front element — and suits technical/catalogue views, spec sheets, exploded
+# diagrams and pixel-exact UI/top-down shots. In Cycles orthographic cameras ignore depth of
+# field. Long perspective lenses (135 mm+) are the photographic middle ground.
+DEFAULT_PROJECTION = "perspective"
+
 
 def front_azimuth():
     """World azimuth (deg) of the product's front normal; stored on PRODUCT_ROOT['bpr_front']."""
@@ -94,14 +102,40 @@ def _fit_distance(cam, objs, center, direction, margin):
     return hi
 
 
+def _fit_ortho(cam, objs, margin):
+    """Set ortho_scale so the bbox, projected on the camera plane, fits with `margin`."""
+    sc = bpy.context.scene
+    U.refresh()
+    inv = cam.matrix_world.inverted()
+    pts = [inv @ (o.matrix_world @ Vector(c)) for o in objs for c in o.bound_box]
+    cx = (max(p.x for p in pts) + min(p.x for p in pts)) / 2
+    cy = (max(p.y for p in pts) + min(p.y for p in pts)) / 2
+    w = max(p.x for p in pts) - min(p.x for p in pts)
+    h = max(p.y for p in pts) - min(p.y for p in pts)
+    rx, ry = sc.render.resolution_x, sc.render.resolution_y
+    # ortho_scale spans the larger render dimension
+    scale = max(w, h * rx / ry) if rx >= ry else max(h, w * ry / rx)
+    cam.data.ortho_scale = scale * margin
+    # recentre the bbox in frame (camera local x/y) without changing direction
+    cam.location = cam.matrix_world @ Vector((cx, cy, 0))
+    return cam.data.ortho_scale
+
+
 def create(shot="hero_34", target=None, name=None, lens=None, fstop=None, az=None, el=None,
-           roll=None, margin=None, aspect="4:5", focus=None, shift=(0.0, 0.0), dof=True, make_active=True):
+           roll=None, margin=None, aspect="4:5", focus=None, shift=(0.0, 0.0), dof=True, make_active=True,
+           projection=None):
     """Create/replace a camera for `shot`, framed on `target` (default: all product meshes).
 
     focus: object name or world point for the focus empty (default: product centre, or the
     nearest point of the bbox to the camera for 'macro'). shift: lens shift (x, y) for
     off-centre compositions that keep perspective (negative space on one side).
+    projection: "perspective" (default, like a real camera) or "orthographic" (technical,
+    parallel projection; framed via ortho_scale, no depth of field).
     """
+    projection = (projection or DEFAULT_PROJECTION).lower()
+    if projection not in ("perspective", "orthographic", "persp", "ortho"):
+        raise ValueError("projection must be 'perspective' or 'orthographic'")
+    ortho = projection.startswith("ortho")
     a0, e0, l0, f0, r0, m0, _ = SHOTS[shot]
     az = a0 if az is None else az
     el = e0 if el is None else el
@@ -121,6 +155,7 @@ def create(shot="hero_34", target=None, name=None, lens=None, fstop=None, az=Non
     if cam is None:
         cam = bpy.data.objects.new(name, cd)
         U.ensure_collection("CAMERAS").objects.link(cam)
+    cd.type = "ORTHO" if ortho else "PERSP"
     cd.lens = lens
     cd.sensor_width = 36.0
     cd.sensor_fit = "AUTO"
@@ -155,6 +190,28 @@ def create(shot="hero_34", target=None, name=None, lens=None, fstop=None, az=Non
         _fit_distance(cam, objs, c, direction, margin)
     if roll:
         cam.rotation_euler.rotate_axis("Z", math.radians(roll))
+    if ortho:
+        # keep the perspective-fitted direction, back off for safe clipping, fit by scale
+        fit_objs = U.resolve_objects(focus) if (shot == "macro" and isinstance(focus, str)
+                                                and bpy.data.objects.get(focus)) else objs
+        cam.location = c + direction * max(info["diag"] * 3.0, 0.05)
+        U.look_at(cam, c)
+        if roll:
+            cam.rotation_euler.rotate_axis("Z", math.radians(roll))
+        scale = _fit_ortho(cam, fit_objs, margin * (1.6 if shot == "macro" and margin == 1.0 else 1.0))
+        # Parallel rays that *start* below the floor never hit it (black band at the frame
+        # bottom on low angles). Back the camera off along its view axis until the lowest ray
+        # origin is above the floor; bpr_studio then extends the sweep to reach the camera.
+        rx, ry = bpy.context.scene.render.resolution_x, bpy.context.scene.render.resolution_y
+        half_h = scale / 2 * (min(1.0, ry / rx))
+        floor_z = info["min"].z
+        fwd = (cam.location - c).normalized()
+        sin_el = max(fwd.z, 0.035)
+        need = (half_h * 1.05 - (cam.location.z - floor_z)) / sin_el
+        if need > 0:
+            cam.location += fwd * need
+        cd.clip_end = max((cam.location - c).length * 4.0, 10.0)
+        dof = False                     # Cycles orthographic cameras have no depth of field
 
     if dof:
         fe = bpy.data.objects.get(name + "_focus") or bpy.data.objects.new(name + "_focus", None)
@@ -183,7 +240,10 @@ def create(shot="hero_34", target=None, name=None, lens=None, fstop=None, az=Non
         bpy.context.scene.camera = cam
     U.refresh()
     dist = (cam.location - c).length
-    return U.report(camera=cam.name, lens_mm=lens, fstop=fstop, distance_mm=dist * 1000, az=az, el=el,
+    return U.report(camera=cam.name, projection="orthographic" if ortho else "perspective",
+                    ortho_scale_mm=(cd.ortho_scale * 1000 if ortho else None),
+                    lens_mm=None if ortho else lens, fstop=None if ortho else fstop,
+                    distance_mm=dist * 1000, az=az, el=el,
                     resolution=list(ASPECTS[aspect]), note=SHOTS[shot][-1])
 
 
@@ -198,7 +258,8 @@ def orientation_sheet(path, size=420):
     sc.display.shading.show_cavity = True
     files = []
     for label, az in (("front", 0), ("right", 90), ("back", 180), ("left", -90)):
-        create("front", az=az, el=12, aspect="1:1", dof=False, name="CAM_orient", lens=70)
+        create("front", az=az, el=12, aspect="1:1", dof=False, name="CAM_orient",
+               projection="orthographic")
         sc.render.resolution_x = sc.render.resolution_y = size
         f = os.path.join(os.path.dirname(path), f"_orient_{label}.png")
         sc.render.filepath = f

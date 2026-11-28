@@ -1,5 +1,27 @@
 # Camera and composition
 
+## Projection: perspective (default) vs orthographic
+
+Every real camera is a perspective (central) projection, so `bpr_camera.create()` defaults to
+`projection="perspective"` — that is what makes a render read as a photograph. Orthographic
+(parallel) projection has no everyday physical counterpart (telecentric lenses only approximate
+it over a tiny field); offer it when the user asks or the output is technical.
+
+| | Perspective (default) | Orthographic |
+|---|---|---|
+| Looks like | a photograph | a technical drawing / catalogue cut-out |
+| Size control | distance + focal length (auto-fit) | `ortho_scale` (auto-fit, `margin`) |
+| Depth of field | yes (real f-stops) | none in Cycles |
+| Converging lines | yes (less with long lenses) | none; parallel edges stay parallel |
+| Good for | heroes, macro, lifestyle, animation | spec sheets, exploded diagrams, flat lays, pixel-exact UI/top-down, side-by-side size comparisons |
+| Push-in animation | dolly (parallax) | animates `ortho_scale` (no parallax) |
+
+Use: `bpr_camera.create("front", projection="orthographic")`. Any shot preset accepts it. The
+camera is pushed back along its axis so no ray starts below the floor, and `bpr_studio.build()`
+extends the sweep under the camera — rebuild the studio after switching projection.
+`orientation_sheet()` uses orthographic views on purpose (undistorted sides). Middle ground for
+a "technical but photographic" look: perspective with 135–200 mm.
+
 ## Lenses (36 mm sensor, real-scale scene)
 
 | Lens | Use | Notes |

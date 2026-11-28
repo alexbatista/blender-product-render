@@ -63,7 +63,7 @@ checklist at the end. Ask the user only what the scene can't tell you (marked **
 | 3 | Identify front | `bpr_camera.orientation_sheet(path)` → look → `bpr_camera.set_front("+Y")` | **ASK** if ambiguous |
 | 4a | PCB | `bpr_pcb.classify()` → `bpr_normals.fix_normals()` → `assign_materials()` → `fix_layer_stack()` → `add_solder()` → `organize()` | `references/pcb.md` |
 | 4b | Enclosure | `bpr_import.name_parts()` → `separate_coplanar()` → `bpr_materials.assign_from_source_names(objs, process=…)` | `references/materials.md`; **ASK** moulded vs printed, colours/finishes; show the part-name table and rename what the heuristics got wrong |
-| 5 | Camera | `bpr_camera.create("hero_34", aspect="4:5")` | `references/camera.md` |
+| 5 | Camera | `bpr_camera.create("hero_34", aspect="4:5", projection="perspective")` | perspective is the default (it is what real cameras do); **ASK**/offer `projection="orthographic"` for technical, spec-sheet or exploded-diagram output; `references/camera.md` |
 | 6 | Studio | `bpr_studio.build("soft_highkey")` | after the camera (lights are placed camera-relative); `references/lighting.md` |
 | 7 | Look-dev loop | `bpr_render.configure("preview")` + `preview()` / `background()` | tweak with `scale_lights(f, role)`, exposure, materials |
 | 8 | Animation | `bpr_anim.*` | `references/animation.md` |

@@ -19,7 +19,8 @@ that looks photographed:
   (soft high-key, tone-on-tone, macro detail, levitate, dark rim, window gobo, flat lay, PCB hero,
   PCB clean), camera-relative placement, light linking, glare guard, spread-gain compensation.
 - **Cameras** — 10 shot presets (hero 3/4, low hero, front, profile, top-down, high 3/4, dutch,
-  macro, back 3/4), auto-framing, physical depth of field, social aspect ratios.
+  macro, back 3/4), auto-framing, physical depth of field, social aspect ratios; perspective
+  projection by default (like a real camera) or orthographic on request for technical views.
 - **Animation** — seamless turntable, orbit arc, push-in, rack focus, exploded view (ordered,
   staggered, eased), float/bob loop, light sweep, reveal from dark, LED pulse.
 - **Reference-image mode** — analyse a picture you like (backdrop, fill, offset, contrast, key

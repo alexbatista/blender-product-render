@@ -20,7 +20,7 @@
 | `setup(fps, seconds)` | frame range, motion blur 0.5 | call first |
 | `turntable(seconds, degrees=360)` | `PRODUCT_ROOT` Z rotation, LINEAR | sets frame_end so frame 1 == last+1 (seamless loop) |
 | `orbit_arc(degrees, seconds, rise_deg)` | camera pivot rotation, eased | needs `bpr_camera.rig_orbit()` |
-| `push_in(amount, seconds)` | camera location toward focus point | dolly (true parallax), not zoom |
+| `push_in(amount, seconds)` | camera location toward focus point | dolly (true parallax), not zoom; on an orthographic camera it animates `ortho_scale` instead |
 | `rack_focus(to_object, seconds)` | focus empty location | pair with macro/f-2.8 |
 | `explode(parts, axis, gap_mm, stagger, hold, reassemble, overshoot)` | per-part location | ordered along axis, symmetric around the stack middle; stagger = cascade |
 | `float_bob(amplitude_mm, period, wobble_deg)` | sine F-modifier on Z + noise wobble | infinite idle loop for levitate preset |

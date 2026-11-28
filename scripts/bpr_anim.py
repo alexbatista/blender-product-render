@@ -96,6 +96,14 @@ def push_in(camera=None, start=1, seconds=4, amount=0.2, target_point=None):
     tgt = Vector(target_point) if target_point else (cam.data.dof.focus_object.matrix_world.translation
                                                      if cam.data.dof.focus_object else Vector())
     end = start + _f(seconds)
+    if cam.data.type == "ORTHO":
+        # parallel projection: moving closer changes nothing, so "push in" = shrink ortho_scale
+        s0 = cam.data.ortho_scale
+        cam.data.keyframe_insert("ortho_scale", frame=start)
+        cam.data.ortho_scale = s0 * (1.0 - amount)
+        cam.data.keyframe_insert("ortho_scale", frame=end)
+        _ease(cam.data, "ortho_scale")
+        return {"start": start, "end": end, "mode": "ortho_scale"}
     p0 = cam.location.copy()
     world0 = cam.matrix_world.translation.copy()
     d = (tgt - world0)

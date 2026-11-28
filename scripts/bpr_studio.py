@@ -287,7 +287,13 @@ def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None,
     else:
         bgc = U.hex_to_linear(P["bg"])
     if floor != "none":
-        me = _cyc_mesh(width=14 * L, depth=10 * L, height=6 * L, radius=2.2 * L)
+        depth, width = 10 * L, 14 * L
+        if cam and cam.data.type == "ORTHO":
+            # orthographic rays are parallel: the floor must reach under the camera
+            reach = math.hypot(cam.location.x - c.x, cam.location.y - c.y)
+            depth = max(depth, 2.0 * reach + 4 * L)
+            width = max(width, cam.data.ortho_scale * 3)
+        me = _cyc_mesh(width=width, depth=depth, height=6 * L, radius=2.2 * L)
         cyc = bpy.data.objects.new("STUDIO_cyc", me); coll.objects.link(cyc)
         cyc.location = (c.x, c.y, info["min"].z)
         cyc.rotation_euler = (0, 0, math.radians(cam_az + 90))   # back wall opposite the camera
