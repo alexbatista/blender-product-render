@@ -59,9 +59,12 @@ checklist at the end. Ask the user only what the scene can't tell you (marked **
 | 0 | Inspect | `bpr_inspect.run()` | source exporter guess, units, thin axis, layer heights, materials |
 | 1 | Import (if needed) | `bpr_import.import_file(path, split="loose")` | OBJ/FBX/GLB/STL/STEP/pcb3d; splits merged CAD bodies |
 | 2 | Normalise | `bpr_normalize.run(kind="pcb"\|"product", front="-Y")` | metres, Z-up, grounded, origins centred, `PRODUCT_ROOT` |
-| 2b | **Fix normals** | `bpr_normals.fix_normals(target)` (dry run: `report_normals()`) | always, before any shading — enclosures right after normalise; PCBs right after `bpr_pcb.classify()` (single-sided layers are oriented by their side tag) |
+| 2b | **Mesh check** | `bpr_mesh.analyze(target)` | read-only: slivers, unwelded seams, degenerate/loose geometry, non-manifold, ngons + a per-object smoothing plan; tell the user what was found; `references/mesh.md` |
+| 2c | **Mesh repair** | `bpr_mesh.repair(target)` | weld 1 µm seams, remove degenerate faces and loose bits |
+| 2d | **Fix normals** | `bpr_normals.fix_normals(target)` (dry run: `report_normals()`) | after repair; PCBs: after `bpr_pcb.classify()` (single-sided layers oriented by side tag) |
+| 2e | **Surface smoothing** | `bpr_mesh.smooth(target, plan=…)` then `shading_diagnostic(path)` | modifier stack per object: flat layers / Weighted Normal / Bevel + Weighted Normal / Subdivision / Remesh+Subd (all `BPR_*`, non-destructive); **look at the MatCap diagnostic** before shading |
 | 3 | Identify front | `bpr_camera.orientation_sheet(path)` → look → `bpr_camera.set_front("+Y")` | **ASK** if ambiguous |
-| 4a | PCB | `bpr_pcb.classify()` → `bpr_normals.fix_normals()` → `assign_materials()` → `fix_layer_stack()` → `add_solder()` → `organize()` | `references/pcb.md` |
+| 4a | PCB | `bpr_pcb.classify()` → `bpr_mesh.repair()` → `bpr_normals.fix_normals()` → `bpr_mesh.smooth()` → `assign_materials()` → `fix_layer_stack()` → `add_solder()` → `organize()` | `references/pcb.md` |
 | 4b | Enclosure | `bpr_import.name_parts()` → `separate_coplanar()` → `bpr_materials.assign_from_source_names(objs, process=…)` | `references/materials.md`; **ASK** moulded vs printed, colours/finishes; show the part-name table and rename what the heuristics got wrong |
 | 5 | Camera | `bpr_camera.create("hero_34", aspect="4:5", projection="perspective")` | perspective is the default (it is what real cameras do); **ASK**/offer `projection="orthographic"` for technical, spec-sheet or exploded-diagram output; `references/camera.md` |
 | 6 | Studio | `bpr_studio.build("soft_highkey")` | after the camera (lights are placed camera-relative); `references/lighting.md` |
@@ -106,6 +109,9 @@ Never copy a reference's logo, text or a recognisable branded product into the r
 ## Things that silently ruin product renders (and the fix built into the scripts)
 
 - **Wrong scale** → DOF, SSS, texture grain and light falloff all wrong. Normalise to metres.
+- **Bad tessellation** (CAD sliver triangles, split seams, degenerate faces) → streaks and pinched
+  highlights under smooth shading. `bpr_mesh.repair` + `smooth` (Weighted Normal, Bevel modifier,
+  Subdivision/Remesh where appropriate) — verify with the MatCap `shading_diagnostic`.
 - **Inverted / mixed normals** (whole bodies inside-out, random triangle winding — Altium OBJ
   flips about half of each body's faces —, mirrored parts) → Cycles still draws them, but
   Fresnel, coat, transmission, SSS, bevel and bump all invert: white plastic goes grey, glass and
@@ -143,6 +149,8 @@ skill creates is prefixed (`STUDIO_`, `CAM_`, `PCB_`, `CMP_`, `SRC_`) and groupe
 - `scripts/bpr_reference.py` — reference-image analysis, recipe and compare sheet (see above).
 - `references/visual-language.md` — Alex's 200-image reference library distilled: categories,
   lighting/camera/CMF patterns, which preset reproduces which images (IDs).
+- `references/mesh.md` — mesh-quality checks, repair, modifier toolbox (Bevel, Weighted Normal,
+  Subdivision, Remesh, Corrective Smooth) with pros/cons and tuning.
 - `references/pcb.md` — board layer model, exporter quirks (Altium OBJ, KiCad/pcb2blender), mask
   physics, finishes, solder, z-fight rules, troubleshooting.
 - `references/materials.md` — enclosure/component material library, VDI table, FDM, metals,

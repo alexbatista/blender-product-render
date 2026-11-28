@@ -7,7 +7,10 @@ It turns a raw CAD/EDA export (Altium/KiCad/Fusion OBJ, STEP, GLB, `.pcb3d`) int
 that looks photographed:
 
 - **Import & cleanup** — real-world scale (metres), Z-up, grounded, parts split and named,
-  face normals repaired (inside-out bodies, mixed winding, mirrored parts), coplanar faces separated (no more black z-fighting lines), Altium objects classified and joined
+  mesh-quality analysis and repair (sliver triangles, split seams, degenerate/loose geometry),
+  face normals repaired (inside-out bodies, mixed winding, mirrored parts), surface smoothing
+  with modifiers (Weighted Normal, Bevel, Subdivision, Remesh) checked by a MatCap diagnostic,
+  coplanar faces separated (no more black z-fighting lines), Altium objects classified and joined
   into tidy collections.
 - **PCB shading** — semi-translucent LPI solder mask (traces show through), ENIG/HASL/OSP/silver
   finishes, silkscreen, FR4 edge with glass weave, generated solder fillets, component families
@@ -36,7 +39,7 @@ Validated on **Blender 5.2 LTS** (works on 4.2+), Windows, with Cycles/OptiX.
 blender-product-render/
 ├── SKILL.md          # what Claude reads: workflow, rules, checklists
 ├── scripts/          # bpy modules (bpr_*.py) Claude runs inside Blender
-├── references/       # deeper docs Claude loads on demand (PCB, materials, lighting, camera,
+├── references/       # deeper docs Claude loads on demand (mesh prep, PCB, materials, lighting, camera,
 │                     #   animation, render, Blender 5 notes, visual language, reference index)
 └── evals/            # test prompts + graders (input files not included)
 ```
@@ -100,7 +103,10 @@ import bpr_inspect, bpr_normalize, bpr_pcb, bpr_camera, bpr_studio, bpr_render
 bpr_inspect.run()                                  # read-only report
 bpr_normalize.run(kind="pcb")                      # metres, Z-up, grounded
 bpr_pcb.classify()
-import bpr_normals; bpr_normals.fix_normals()     # orient every shell outward before shading
+import bpr_mesh, bpr_normals
+bpr_mesh.analyze(); bpr_mesh.repair()             # check + weld/clean the tessellation
+bpr_normals.fix_normals()                         # orient every shell outward before shading
+bpr_mesh.smooth()                                 # per-object modifier stack (BPR_*)
 bpr_pcb.assign_materials(finish="ENIG", mask="green")
 bpr_pcb.fix_layer_stack(); bpr_pcb.add_solder(); bpr_pcb.organize()
 bpr_camera.create("high_34")
