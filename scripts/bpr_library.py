@@ -20,7 +20,7 @@ Where it lives
   release, so it survives upgrades (unlike %APPDATA%/Blender Foundation/Blender/<ver>/).
 - `ensure_installed()` runs by itself the first time a material is requested in a session: when
   the library is missing, unregistered, or older than the bundled one, it is copied (the old
-  copy goes to `_backup/`) and registered, and Preferences are saved. A newer installed copy
+  copy goes to `Asset Library Backups/` next to the library, never inside it) and registered, and Preferences are saved. A newer installed copy
   (e.g. rebuilt by the user) is left alone. Install it explicitly from a terminal with
   `blender --background --python scripts/install_library.py`.
 
@@ -126,6 +126,62 @@ def status():
             "materials": len((i or b or {}).get("materials", {}))}
 
 
+
+def _inside(path, root):
+    path, root = os.path.normcase(os.path.abspath(path)), os.path.normcase(os.path.abspath(root))
+    return path == root or path.startswith(root.rstrip("\\/") + os.sep)
+
+
+def backup_root(target):
+    """Folder for backups of the installed library: OUTSIDE every registered asset library.
+
+    Blender scans an asset library folder recursively, so a backup .blend kept inside it (the
+    old `<library>/_backup/`) shows every material once more in the Asset Browser — two backups
+    meant three copies of each material, the older ones with outdated shading. Default:
+    `<Documents>/Blender/Asset Library Backups/<library name>/`, next to the libraries folder."""
+    root = os.path.join(os.path.dirname(os.path.dirname(target)), "Asset Library Backups", LIB_NAME)
+    libs = [bpy.path.abspath(l.path) for l in bpy.context.preferences.filepaths.asset_libraries]
+    if any(_inside(root, l) for l in libs + [target]):
+        import tempfile
+        root = os.path.join(tempfile.gettempdir(), "bpr_library_backups", LIB_NAME)
+    return root
+
+
+def migrate_backups(target):
+    """Move backups left inside the library folder (`_backup/`) to backup_root(). Returns how
+    many backup folders were moved."""
+    import shutil
+    old = os.path.join(target, "_backup")
+    if not os.path.isdir(old):
+        return 0
+    dst_root = backup_root(target)
+    os.makedirs(dst_root, exist_ok=True)
+    n = 0
+    for d in sorted(os.listdir(old)):
+        src = os.path.join(old, d)
+        dst = os.path.join(dst_root, d)
+        if os.path.exists(dst):
+            dst += "_migrated"
+        shutil.move(src, dst)
+        n += 1
+    if not os.listdir(old):
+        os.rmdir(old)
+    return n
+
+
+def prune_backups(target, keep=3):
+    """Keep the `keep` most recent backups (timestamped folder names sort chronologically)."""
+    import shutil
+    root = backup_root(target)
+    if not os.path.isdir(root):
+        return []
+    dirs = sorted(d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)))
+    gone = dirs[:-keep] if len(dirs) > keep else []
+    for d in gone:
+        shutil.rmtree(os.path.join(root, d), ignore_errors=True)
+    return gone
+
+
 def ensure_installed(force=False, save_prefs=True):
     """Install or update the bundled library into Blender and register it. Idempotent.
 
@@ -149,17 +205,22 @@ def ensure_installed(force=False, save_prefs=True):
     if tgt is None or force or _ver(tgt) < _ver(bundled):
         os.makedirs(target, exist_ok=True)
         if tgt is not None:
-            bk = os.path.join(target, "_backup", time.strftime("%Y%m%d_%H%M%S"))
+            bk = os.path.join(backup_root(target), time.strftime("%Y%m%d_%H%M%S"))
             os.makedirs(bk, exist_ok=True)
             for f in os.listdir(target):
                 fp = os.path.join(target, f)
                 if os.path.isfile(fp):
                     shutil.copy2(fp, os.path.join(bk, f))
+            report["backup"] = bk
         for f in os.listdir(BUNDLED_DIR):
             fp = os.path.join(BUNDLED_DIR, f)
             if os.path.isfile(fp):
                 shutil.copy2(fp, os.path.join(target, f))
         report["action"] = "installed" if tgt is None else "updated"
+    moved = migrate_backups(target)
+    if moved:
+        report["backups_moved_out_of_library"] = moved
+    prune_backups(target)
     lib = reg or bpy.context.preferences.filepaths.asset_libraries.new(name=LIB_NAME, directory=target)
     changed = os.path.normcase(os.path.normpath(lib.path)) != os.path.normcase(os.path.normpath(target))
     if changed:

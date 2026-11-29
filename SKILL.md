@@ -97,7 +97,7 @@ adequate.
 - **Install / first run**: `bpr_library.ensure_installed()` copies it to
   `<Documents>/Blender/Asset Libraries/PCB Materials/` and registers it in Preferences > File
   Paths > Asset Libraries (Preferences saved). It also runs by itself the first time a material
-  is requested in a session, and updates an older installed copy (backup in `_backup/`). Run
+  is requested in a session, and updates an older installed copy (backup in `Asset Library Backups/`, outside the library so the Asset Browser never lists a material twice). Run
   `bpr_library.status()` in stage 0 and tell the user if it was installed or updated.
 - **PCB and components**: `bpr_pcb.*_material()` and `bpr_materials.component_material()` fetch
   the library material with the same key (`pcb_mask:green:glossy`, `cmp:metal_tin`, ...).

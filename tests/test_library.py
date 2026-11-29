@@ -116,3 +116,22 @@ def test_consolidate_refresh_limited_to_keys():
     L.consolidate(refresh=True, keys=["cmp:metal_tin"])
     assert bpy.data.objects["o_PCB_Mask_green_glossy"].data.materials[0].get("tweak") == 1
     assert bpy.data.objects["o_CMP_metal_tin"].data.materials[0].name.startswith("Tin Plating")
+
+
+def test_backups_live_outside_the_library_folder():
+    import tempfile
+    base = tempfile.mkdtemp()
+    target = os.path.join(base, "Asset Libraries", L.LIB_NAME)
+    old = os.path.join(target, "_backup", "20260101_000000")
+    os.makedirs(old)
+    open(os.path.join(old, "PCB Materials.blend"), "wb").write(b"x")
+    open(os.path.join(target, "PCB Materials.blend"), "wb").write(b"y")
+    assert L.migrate_backups(target) == 1
+    blends = [os.path.join(r, f) for r, _, fs in os.walk(target) for f in fs if f.endswith(".blend")]
+    assert blends == [os.path.join(target, "PCB Materials.blend")], blends
+    root = L.backup_root(target)
+    assert not L._inside(root, target) and os.path.isdir(os.path.join(root, "20260101_000000"))
+    for i in range(5):
+        os.makedirs(os.path.join(root, f"2026020{i}_000000"))
+    L.prune_backups(target, keep=3)
+    assert len(os.listdir(root)) == 3

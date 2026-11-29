@@ -21,7 +21,10 @@ so it survives Blender upgrades.
 
 - `bpr_library.ensure_installed(force=False)` copies the bundled files, registers or re-points
   the "PCB Materials" asset library and saves Preferences. Idempotent: an equal or newer
-  installed version is left alone; an older one is backed up to `_backup/<timestamp>/` first.
+  installed version is left alone; an older one is backed up first to
+  `<Documents>/Blender/Asset Library Backups/PCB Materials/<timestamp>/` (outside the library:
+  Blender scans a library folder recursively, so a backup inside it shows every material again in
+  the Asset Browser; the 3 most recent are kept, an old `_backup/` inside the library is moved out).
 - `bpr_library.find()` runs it once per session automatically, so the first material request on
   a new machine installs the library. `bpr_library.status()` reports bundled/installed versions.
 - Terminal: `blender --background --python <skill>/scripts/install_library.py [-- --force]`.
