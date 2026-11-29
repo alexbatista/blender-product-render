@@ -52,7 +52,7 @@ FIDUCIAL, VIA, COMPONENT), `bpr_side` (T/B/THRU, from the board mid-plane) and, 
 | plastic_dark | dark grey | connector housings |
 | plastic_natural | cream/beige, very light | JST-style nylon, SSS |
 | plastic_white | neutral white | white plastic |
-| ceramic_tan | tan/brown, mid value | MLCC bodies: matte sintered ceramic with short-range SSS (0.8 weight, 0.25 mm), see materials.md |
+| ceramic_tan | tan/brown, mid value | MLCC bodies: matte sintered ceramic with short-range SSS (0.8 weight, 0.25 mm), see materials.md; terminations `metal_tin` = matte tin |
 | metal_tin | light grey, *bluish* light grey | pins, terminations, leads |
 | metal_nickel | (manual) | shield cans, USB shells |
 | gold | saturated yellow/ochre | gold contacts |

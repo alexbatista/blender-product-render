@@ -35,3 +35,69 @@ def test_fallback_builder_makes_ceramic():
         _check(M.component_material("ceramic_tan"))
     finally:
         M.USE_LIBRARY = use
+
+
+def _use_bundled():
+    os.environ["BPR_MATERIAL_LIBRARY"] = L.BUNDLED_DIR      # never install into ~/Documents in tests
+    L._cache["index"] = None
+
+
+def test_tin_is_matte_and_grainy():
+    path = os.path.join(L.BUNDLED_DIR, L.LIB_NAME + ".blend")
+    with bpy.data.libraries.load(path, link=False) as (src, dst):
+        dst.materials = ["Tin Plating (leads, terminations)"]
+    m = dst.materials[0]
+    p = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    rs = p.inputs["Roughness"]
+    assert rs.is_linked and rs.links[0].from_node.inputs["To Min"].default_value >= 0.45
+    assert p.inputs["Normal"].is_linked and p.inputs["Normal"].links[0].from_node.type == "BUMP"
+
+
+def test_bundled_library_has_no_duplicate_materials():
+    path = os.path.join(L.BUNDLED_DIR, L.LIB_NAME + ".blend")
+    with bpy.data.libraries.load(path, link=False) as (src, dst):
+        dst.materials = list(src.materials)
+    sigs = {}
+    for m in dst.materials:
+        s = L.material_signature(m)
+        assert s not in sigs, f"{m.name} duplicates {sigs[s]}"
+        sigs[s] = m.name
+    assert not [m.name for m in dst.materials if L._base(m.name) != m.name]
+
+
+def test_alias_key_resolves_to_kept_material():
+    _use_bundled()
+    a = L.get("cmp:light_pipe")
+    b = L.get("enc:pc_clear")
+    assert a is b and a.name == "Polycarbonate Clear"
+    assert len([m for m in bpy.data.materials if m.name.startswith("Polycarbonate Clear")]) == 1
+
+
+def test_get_reuses_project_original_instead_of_appending():
+    _use_bundled()
+    old = bpy.data.materials.new("CMP_metal_tin")              # project material, no bpr_key
+    n = len(bpy.data.materials)
+    m = L.get("cmp:metal_tin")
+    assert m is old and len(bpy.data.materials) == n and m["bpr_key"] == "cmp:metal_tin"
+
+
+def test_consolidate_merges_copies_and_refreshes():
+    _use_bundled()
+    me = bpy.data.meshes.new("m")
+    objs = []
+    for nm in ("CMP_metal_tin", "Tin Plating (leads, terminations)", "Tin Plating (leads, terminations).001"):
+        mat = bpy.data.materials.new(nm)
+        o = bpy.data.objects.new("o_" + nm, me.copy())
+        o.data.materials.append(mat)
+        bpy.context.scene.collection.objects.link(o)
+        objs.append(o)
+    r = L.consolidate(refresh=True)
+    tins = {o.data.materials[0] for o in objs}
+    assert len(tins) == 1, [m.name for m in tins]
+    t = tins.pop()
+    assert t.get("bpr_key") == "cmp:metal_tin"
+    p = next(n for n in t.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    assert p.inputs["Normal"].is_linked                         # the fresh (matte) library version
+    assert not [m for m in bpy.data.materials if "Tin" in m.name and m is not t and m.users]
+    again = L.consolidate()
+    assert not [x for x in again["materials"] if x["merged"]], again

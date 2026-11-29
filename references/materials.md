@@ -70,6 +70,15 @@ Base colour, bump and bevel stay as tuned. Terminations are separate metal objec
 stops at them like in the photo. Tantalum and resistor bodies are moulded epoxy/overcoat and stay
 opaque.
 
+### Matte tin (terminations, leads, pins)
+
+Component terminations and leads are plated with matte tin (the standard RoHS finish: a few µm
+of Sn over a nickel barrier). Its crystals diffuse the reflection, so up close it reads light
+grey and granular with a broad soft sheen; a smooth metal at roughness 0.25 mirrors the
+softboxes like chrome. `bpr_library.matte_tin(mat)` (applied to `cmp:metal_tin` by `build()` and
+by the fallback builder): base 0.66 grey, roughness 0.50–0.66 driven by ~0.12 mm noise (mottled
+sheen), Voronoi grain bump of ~35 µm cells (the speckle seen in macro photos).
+
 ### Why SSS on light plastics
 
 White/pastel ABS/PC scatter light a few mm under the surface; the terminator becomes soft and

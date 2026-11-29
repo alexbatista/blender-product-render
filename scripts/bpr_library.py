@@ -228,9 +228,10 @@ def get(key_or_name, append=True):
         if not hit:
             return None
         key, name = hit[0]
-    for m in bpy.data.materials:
-        if m.get("bpr_key") == key and m.library is None:
-            return m
+    canon = idx[key].get("alias_of") or key
+    m = existing_copy(canon, name)
+    if m is not None:
+        return m
     if not append:
         return None
     with bpy.data.libraries.load(lib["blend"], link=False) as (src, dst):
@@ -240,10 +241,11 @@ def get(key_or_name, append=True):
     m = dst.materials[0]
     if m is None:
         return None
-    m["bpr_key"] = key
+    m["bpr_key"] = canon
     m["bpr_source"] = "library"
     if m.asset_data:
         m.asset_clear()      # local copy: keeps it out of this file's own asset list
+    _merge_appended_dependencies()
     return m
 
 
@@ -308,7 +310,7 @@ def match(color=None, prefix="", catalog=None, tags_all=(), tags_any=(), finish=
     best = None
     want_vdi = int(finish[3:]) if (finish and finish.startswith("vdi") and finish[3:].isdigit()) else None
     for key, e in lib["index"].items():
-        if any(key.startswith(x) for x in exclude):
+        if e.get("alias_of") or any(key.startswith(x) for x in exclude):
             continue
         kp = key_prefix or prefix
         if kp and not key.startswith(kp):
@@ -386,6 +388,9 @@ def reindex(lib_dir=None, version=None):
             inv = {catalog_uuid(c): c for c in CATALOGS}
             cat = inv.get(m.asset_data.catalog_id, "")
         index[key] = _index_entry(m, key, cat)
+        for alias in m.get("bpr_aliases", []):
+            akey, _, acat = alias.partition("|")
+            index[akey] = dict(_index_entry(m, akey, acat or cat), alias_of=key)
     import time
     data = {"id": LIB_ID, "version": version or time.strftime("%Y.%m.%d.%H%M"),
             "blend": os.path.basename(bpy.data.filepath), "materials": index}
@@ -420,6 +425,222 @@ def bundle(dst_dir=BUNDLED_DIR, version=None):
     rep["bytes"] = os.path.getsize(dst)
     return rep
 
+
+
+# ------------------------------------------------------------------ duplicates
+
+# Nothing may exist twice: not inside the library .blend (two keys whose materials are identical
+# become one material plus an index alias) and not in a project file (one local material per
+# library key, one Library datablock per library file, no ".001" copies of images or node groups
+# dragged in by repeated appends).
+
+def material_signature(mat):
+    """Hash of a material's node graph (node types, unlinked input values, links). Two
+    materials with the same signature render identically."""
+    import hashlib
+    nt = mat.node_tree
+    if nt is None:
+        return None
+    parts = []
+    for n in sorted(nt.nodes, key=lambda n: (n.bl_idname, n.location.x, n.location.y, n.name)):
+        vals = []
+        for i in n.inputs:
+            if i.is_linked or not hasattr(i, "default_value"):
+                continue
+            v = i.default_value
+            try:
+                v = tuple(round(float(x), 4) for x in v)
+            except TypeError:
+                v = round(v, 4) if isinstance(v, float) else v
+            vals.append((i.identifier, v))
+        extra = [getattr(n, a) for a in ("subsurface_method", "distribution", "operation", "blend_type",
+                                          "data_type", "interpolation_type", "feature", "distance")
+                 if hasattr(n, a)]
+        if n.type == "TEX_IMAGE" and n.image is not None:
+            extra.append(bpy.path.abspath(n.image.filepath, library=n.image.library))
+        if n.type == "GROUP" and n.node_tree is not None:
+            extra.append(n.node_tree.name.rsplit(".", 1)[0] if n.node_tree.name[-4:-3] == "." else n.node_tree.name)
+        parts.append((n.bl_idname, tuple(vals), tuple(str(e) for e in extra)))
+    links = sorted((l.from_node.bl_idname, l.from_socket.identifier, l.to_node.bl_idname, l.to_socket.identifier)
+                   for l in nt.links)
+    return hashlib.md5(repr((parts, links)).encode()).hexdigest()
+
+
+
+
+def existing_copy(key, name=None):
+    """A material already in this file that IS library material `key`: a local copy tagged
+    with the key, a local copy with the library name, the original project material the
+    library took it from (PROJECT_MAP name, e.g. CMP_metal_tin), or a linked library copy.
+    Tags an untagged match with the key. None if there is none."""
+    cands = []
+    for m in bpy.data.materials:
+        if m.library is None and m.get("bpr_key") == key:
+            return m
+        if m.library is None and (m.name == name or PROJECT_NAMES.get(m.name) == key):
+            cands.append(m)
+    for m in cands:
+        m["bpr_key"] = key
+        return m
+    for m in bpy.data.materials:
+        if m.library is not None and m.get("bpr_key") == key:
+            return m
+    return None
+
+
+def _base(name):
+    return name[:-4] if len(name) > 4 and name[-4] == "." and name[-3:].isdigit() else name
+
+
+def _merge_appended_dependencies():
+    """Merge ".001" images (same file) and node groups (same graph) that an append dragged in
+    into the datablock that was already here."""
+    n = 0
+    for im in list(bpy.data.images):
+        if im.library is None and _base(im.name) != im.name:
+            orig = bpy.data.images.get(_base(im.name))
+            if orig is not None and orig.library is None and \
+                    bpy.path.abspath(orig.filepath) == bpy.path.abspath(im.filepath):
+                im.user_remap(orig); bpy.data.images.remove(im); n += 1
+    for ng in list(bpy.data.node_groups):
+        if ng.library is None and _base(ng.name) != ng.name:
+            orig = bpy.data.node_groups.get(_base(ng.name))
+            if orig is not None and orig.library is None and len(orig.nodes) == len(ng.nodes) and \
+                    sorted(x.bl_idname for x in orig.nodes) == sorted(x.bl_idname for x in ng.nodes):
+                ng.user_remap(orig); bpy.data.node_groups.remove(ng); n += 1
+    return n
+
+
+def dedupe_library(prefer=None):
+    """Inside the open library .blend: merge materials with identical node graphs. The kept one
+    is the first of each group in `prefer` order (else non-legacy first, then shortest name);
+    each dropped key becomes an alias stored on the kept material (`bpr_aliases`, written to the
+    index by reindex()). Returns the merges."""
+    prefer = prefer or []
+    groups = {}
+    for m in bpy.data.materials:
+        if m.get("bpr_key") and m.library is None:
+            sig = material_signature(m)
+            if sig:
+                groups.setdefault(sig, []).append(m)
+    merged = []
+    inv = {catalog_uuid(c): c for c in CATALOGS}
+    for mats in groups.values():
+        if len(mats) < 2:
+            continue
+        def rank(m):
+            k = m["bpr_key"]
+            return (prefer.index(k) if k in prefer else len(prefer), k.startswith("legacy:"), len(m.name), m.name)
+        mats.sort(key=rank)
+        keep = mats[0]
+        aliases = list(keep.get("bpr_aliases", []))
+        for d in mats[1:]:
+            cat = inv.get(d.asset_data.catalog_id, "") if d.asset_data else ""
+            aliases.append(f'{d["bpr_key"]}|{cat}')
+            aliases.extend(d.get("bpr_aliases", []))
+            d.user_remap(keep)
+            merged.append({"kept": f'{keep["bpr_key"]} ({keep.name})', "alias": f'{d["bpr_key"]} ({d.name})'})
+            bpy.data.materials.remove(d)
+        keep["bpr_aliases"] = sorted(set(aliases))
+    return merged
+
+
+# kept when identical materials are merged (the others become aliases): the general names
+DEDUPE_PREFER = ["enc:pc_clear", "cmp:stainless_satin", "cmp:phosphor_bronze", "legacy:copper"]
+
+
+def consolidate(refresh=False, dry_run=False):
+    """Remove duplicates from the open PROJECT file (not the library):
+      - Library datablocks pointing to the same file: users moved to one, the rest removed;
+      - several materials that are the same library key (tagged copies, the PROJECT_MAP
+        original such as CMP_metal_tin, a linked copy, or an untagged material with the same
+        node graph as one of those): one kept, users remapped, the rest removed;
+      - ".001" images / node groups duplicating an existing one.
+    refresh=True replaces each consolidated material by a fresh copy from the installed library
+    (picks up library updates such as the ceramic MLCC body or matte tin) instead of keeping
+    the oldest local one. Returns what was (or, with dry_run, would be) merged."""
+    rep = {"libraries": [], "materials": [], "dependencies": 0}
+    # 1) one Library datablock per file
+    by_path = {}
+    for lib in bpy.data.libraries:
+        by_path.setdefault(os.path.normcase(os.path.abspath(bpy.path.abspath(lib.filepath))), []).append(lib)
+    for path, libs in by_path.items():
+        if len(libs) < 2:
+            continue
+        def ids_of(lib):
+            out = []
+            for coll in (bpy.data.materials, bpy.data.images, bpy.data.node_groups, bpy.data.objects,
+                         bpy.data.meshes, bpy.data.collections, bpy.data.textures):
+                out += [d for d in coll if d.library == lib]
+            return out
+        libs.sort(key=lambda l: -len(ids_of(l)))
+        keep = libs[0]
+        for other in libs[1:]:
+            moved = 0
+            for d in ids_of(other):
+                coll = getattr(bpy.data, d.id_type.lower() + "s", None) if hasattr(d, "id_type") else None
+                twin = next((x for x in (coll or []) if x.library == keep and x.name == d.name), None)
+                if twin is not None and not dry_run:
+                    d.user_remap(twin); moved += 1
+            rep["libraries"].append({"kept": keep.name, "removed": other.name, "remapped": moved})
+            if not dry_run:
+                bpy.data.libraries.remove(other)
+    # 2) one material per library key
+    lib = find()
+    idx = lib["index"] if lib else {}
+    name_to_key = {v["name"]: (v.get("alias_of") or k) for k, v in idx.items()}
+    groups = {}
+    for m in bpy.data.materials:
+        key = m.get("bpr_key") or PROJECT_NAMES.get(m.name) or name_to_key.get(_base(m.name))
+        if key:
+            groups.setdefault(idx.get(key, {}).get("alias_of") or key, []).append(m)
+    sig_to_key = {}
+    for key, mats in groups.items():
+        for m in mats:
+            s = material_signature(m)
+            if s:
+                sig_to_key.setdefault(s, key)
+    for m in bpy.data.materials:              # untagged twins of a keyed material
+        if m.users and not any(m in v for v in groups.values()):
+            k = sig_to_key.get(material_signature(m))
+            if k:
+                groups[k].append(m)
+    for key, mats in groups.items():
+        live = [m for m in mats if m.users or m.library is None]
+        if len(live) < 2 and not (refresh and live):
+            continue
+        if refresh and not dry_run and lib:
+            target = _fresh_copy(key, idx)
+        else:
+            local = [m for m in live if m.library is None]
+            target = sorted(local or live, key=lambda m: (-m.users, len(m.name)))[0]
+        drop = [m for m in live if m is not target]
+        rep["materials"].append({"key": key, "kept": target.name if target else None,
+                                 "merged": [f"{m.name} ({m.users})" for m in drop]})
+        if dry_run or target is None:
+            continue
+        target["bpr_key"] = key
+        for m in drop:
+            m.user_remap(target)
+            if m.library is None:
+                bpy.data.materials.remove(m)
+    if not dry_run:
+        rep["dependencies"] = _merge_appended_dependencies()
+    return rep
+
+
+def _fresh_copy(key, idx):
+    """Append the current library version of `key` (bypassing existing copies)."""
+    name = idx[key]["name"]
+    with bpy.data.libraries.load(find()["blend"], link=False) as (src, dst):
+        dst.materials = [name] if name in src.materials else []
+    if not dst.materials or dst.materials[0] is None:
+        return None
+    m = dst.materials[0]
+    if m.asset_data:
+        m.asset_clear()
+    m["bpr_source"] = "library"
+    return m
 
 
 # ------------------------------------------------------------------ ceramic component bodies
@@ -463,6 +684,64 @@ def ceramic_body(mat, weight=None, scale_mm=None, radius=None, roughness=None):
     if mat.asset_data:
         mat.asset_data.tags.new("ceramic", skip_if_exists=True)
         mat.asset_data.tags.new("subsurface", skip_if_exists=True)
+    return {"material": mat.name, **c}
+
+
+
+# ------------------------------------------------------------------ matte tin plating
+
+# Terminations, leads and pins are plated with MATTE tin (the standard RoHS finish, a few µm of
+# Sn over a nickel barrier). Its crystals, a few µm across, diffuse the reflection: up close
+# the surface reads light grey and granular, with a broad soft sheen and no mirror image of the
+# studio. A uniform metal at roughness 0.25 reflects the softboxes like chrome. Two scales
+# reproduce it: a Voronoi grain bump (~35 µm cells: the speckle seen at macro distance) and a
+# noise-driven roughness variation (~0.1 mm patches: the slightly mottled sheen).
+TIN_KEYS = ("cmp:metal_tin",)
+MATTE_TIN = {"color": (0.66, 0.66, 0.64), "roughness": (0.50, 0.66), "grain_um": 35.0,
+             "grain_strength": 0.6, "mottle_mm": 0.12}
+
+
+def matte_tin(mat, color=None, roughness=None, grain_um=None, grain_strength=None, mottle_mm=None):
+    """Rebuild the shading of a tin-plating material as matte electroplated tin (see the block
+    comment above). Keeps a Bevel node if the material has one (it feeds the bump's normal)."""
+    c = dict(MATTE_TIN)
+    for k, v in (("color", color), ("roughness", roughness), ("grain_um", grain_um),
+                 ("grain_strength", grain_strength), ("mottle_mm", mottle_mm)):
+        if v is not None:
+            c[k] = v
+    nt = mat.node_tree
+    p = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    for n in list(nt.nodes):
+        if n.name.startswith("BPR_tin_"):
+            nt.nodes.remove(n)
+    p.inputs["Base Color"].default_value = (*c["color"], 1.0)
+    p.inputs["Metallic"].default_value = 1.0
+    tc = next((n for n in nt.nodes if n.type == "TEX_COORD"), None) or nt.nodes.new("ShaderNodeTexCoord")
+    bevel = next((n for n in nt.nodes if n.type == "BEVEL"), None)
+    noise = nt.nodes.new("ShaderNodeTexNoise"); noise.name = "BPR_tin_mottle"
+    noise.inputs["Scale"].default_value = 1.0 / (c["mottle_mm"] / 1000.0)
+    noise.inputs["Detail"].default_value = 3.0
+    mr = nt.nodes.new("ShaderNodeMapRange"); mr.name = "BPR_tin_roughness"
+    mr.inputs["To Min"].default_value, mr.inputs["To Max"].default_value = c["roughness"]
+    vor = nt.nodes.new("ShaderNodeTexVoronoi"); vor.name = "BPR_tin_grain"
+    vor.inputs["Scale"].default_value = 1.0 / (c["grain_um"] * 1e-6)
+    bump = nt.nodes.new("ShaderNodeBump"); bump.name = "BPR_tin_bump"
+    bump.inputs["Strength"].default_value = c["grain_strength"]
+    bump.inputs["Distance"].default_value = c["grain_um"] * 1e-6 * 0.1
+    L = nt.links
+    L.new(tc.outputs["Object"], noise.inputs["Vector"])
+    L.new(noise.outputs["Fac"], mr.inputs["Value"])
+    L.new(mr.outputs["Result"], p.inputs["Roughness"])
+    L.new(tc.outputs["Object"], vor.inputs["Vector"])
+    L.new(vor.outputs["Distance"], bump.inputs["Height"])
+    if bevel is not None:
+        L.new(bevel.outputs["Normal"], bump.inputs["Normal"])
+    L.new(bump.outputs["Normal"], p.inputs["Normal"])
+    for i, n in enumerate((noise, mr, vor, bump)):
+        n.location = (p.location.x - 600 + 150 * (i % 2), p.location.y - 250 - 200 * (i // 2))
+    mat["bpr_family"] = "metal:tin:matte"
+    if mat.asset_data:
+        mat.asset_data.tags.new("matte tin", skip_if_exists=True)
     return {"material": mat.name, **c}
 
 
@@ -732,6 +1011,7 @@ PROJECT_MAP = [
     ("SRC_Plastic___Translucent_Matte__Gray_", "enc:translucent_gray", "Translucent Smoked Grey (cover)", "Enclosure/Frosted & Diffusers"),
     ("SRC_inlay_ink", "enc:ink_dark", "Pad-Print Ink Dark Grey", "Enclosure/Graphics & Labels"),
 ]
+PROJECT_NAMES = {row[0]: row[1] for row in PROJECT_MAP}      # project material name -> key
 
 # Original hand-made materials of the library: kept unchanged, filed into the catalogue tree.
 LEGACY_MAP = {
@@ -846,6 +1126,22 @@ def _build(project_blend, previews, preview_dir):
             ceramic_body(m)
             index[key] = _index_entry(m, key, index[key]["catalog"])
             report.setdefault("ceramic", []).append(m.name)
+    for key in TIN_KEYS:
+        if key in index:
+            m = bpy.data.materials[index[key]["name"]]
+            matte_tin(m)
+            index[key] = _index_entry(m, key, index[key]["catalog"])
+            report.setdefault("matte_tin", []).append(m.name)
+    merged = dedupe_library(DEDUPE_PREFER)
+    if merged:
+        report["merged_duplicates"] = merged
+        for mm in bpy.data.materials:
+            k = mm.get("bpr_key")
+            if k:
+                for alias in mm.get("bpr_aliases", []):
+                    akey, _, acat = alias.partition("|")
+                    index[akey] = dict(_index_entry(mm, akey, acat), alias_of=k)
+        index = {k: v for k, v in index.items() if v.get("alias_of") or v["name"] in bpy.data.materials}
     write_catalogs(lib_dir)
     import time
     json.dump({"id": LIB_ID, "version": time.strftime("%Y.%m.%d.%H%M"),

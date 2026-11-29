@@ -454,8 +454,11 @@ def component_material(family, color=None):
         m = plastic("CMP_ceramic_tan", "#9C7A55", finish="satin", bevel_mm=0.03)
         L.ceramic_body(m)
         return m
-    if family == "metal_tin":           # terminations, leads, pins, shields
-        return metal("CMP_metal_tin", "tin", finish="satin", bevel_mm=0.03)
+    if family == "metal_tin":           # terminations, leads, pins: matte electroplated tin
+        import bpr_library as L
+        m = metal("CMP_metal_tin", "tin", finish="satin", bevel_mm=0.03)
+        L.matte_tin(m)
+        return m
     if family == "metal_nickel":        # USB/RF shield cans, crystal lids
         return metal("CMP_metal_nickel", "nickel", finish="satin", bevel_mm=0.05)
     if family == "gold":

@@ -108,6 +108,11 @@ adequate.
   returned table says `library <key> (ΔE …)` or `built` per material — show it to the user.
 - FDM layers along an axis other than Z, unusual colours and custom finishes are built.
 - Pick by hand: `bpr_library.get("enc:abs_white_vdi30")`, browse `bpr_library.list_keys("enc:")`.
+- **No duplicates**: `get()` reuses an existing copy (tagged, same name, project original, or
+  linked) instead of appending again; identical library materials are one material with alias
+  keys. Local copies never update themselves: after a library update run
+  `bpr_library.consolidate(refresh=True)` on the scene — it also merges repeated copies and
+  repeated links to the library file.
 - Keys, catalogues, adequacy rules, rebuilding and re-bundling: `references/material-library.md`.
 
 ### Shot scenes (every new view = a new scene)

@@ -61,6 +61,25 @@ so it survives Blender upgrades.
 | `enc:<material>` | enclosure | `abs_white_vdi30`, `abs_black_glossy`, `pmma_frosted`, `opal_diffuser`, `alu_anod_black`, `screw_black_oxide` |
 | `legacy:<name>` | original hand-made materials | `legacy:stackup`, `legacy:led_red` |
 
+## No duplicates
+
+Nothing exists twice, in the library or in a project:
+
+- **Library:** materials with identical node graphs (`material_signature`) are merged by
+  `dedupe_library()` (run by `build()`): the general name is kept (`DEDUPE_PREFER`) and the other
+  key becomes an index alias (`"alias_of"`), so `get("cmp:light_pipe")` returns *Polycarbonate
+  Clear*. Merged in 2026.11.29.2: Light Pipe Clear PC → Polycarbonate Clear, Screw Stainless A2 →
+  Stainless Steel Satin (shells), Heat-set Insert Brass → Brass / Phosphor Bronze Raw, Wire Copper
+  → Copper PCB. `match()` skips aliases.
+- **Project file:** `get()` reuses what is already there before appending: a local copy with the
+  key or the library name, the project original it was taken from (`PROJECT_MAP` name such as
+  `CMP_metal_tin`), or a linked copy; `.001` images/node groups dragged in by an append are merged.
+- **Cleaning a file:** `bpr_library.consolidate(refresh=False, dry_run=False)` merges Library
+  datablocks that point to the same file, all materials that are the same library key (and untagged
+  twins with the same graph), and `.001` dependencies. `refresh=True` replaces each by a fresh copy
+  of the installed library — the way to bring a library update (e.g. the ceramic MLCC body, matte
+  tin) into an existing scene, since local copies never change by themselves.
+
 ## Catalogue tree
 
 PCB: Substrate, Solder Mask, Silkscreen, Copper & Surface Finish, Solder.

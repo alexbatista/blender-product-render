@@ -1,6 +1,6 @@
 {
  "id": "bpr-pcb-materials",
- "version": "2026.11.29",
+ "version": "2026.11.29.2",
  "blend": "PCB Materials.blend",
  "materials": {
   "enc:abs_black_glossy": {
@@ -594,6 +594,22 @@
     0.42
    ]
   },
+  "enc:insert_brass": {
+   "name": "Brass / Phosphor Bronze Raw",
+   "catalog": "Enclosure/Fasteners & Inserts",
+   "tags": [
+    "metal",
+    "connector",
+    "brass"
+   ],
+   "family": "metal:brass:satin",
+   "color": [
+    0.91,
+    0.78,
+    0.42
+   ],
+   "alias_of": "cmp:phosphor_bronze"
+  },
   "enc:brass_satin": {
    "name": "Brass Satin",
    "catalog": "Enclosure/Metals",
@@ -677,6 +693,20 @@
     0.68197,
     0.14502
    ]
+  },
+  "legacy:wire_copper": {
+   "name": "Copper PCB",
+   "catalog": "Components/Wire & Leads",
+   "tags": [
+    "legacy"
+   ],
+   "family": "",
+   "color": [
+    0.77886,
+    0.68197,
+    0.14502
+   ],
+   "alias_of": "legacy:copper"
   },
   "enc:copper_raw": {
    "name": "Copper Raw",
@@ -975,20 +1005,6 @@
     0.78
    ]
   },
-  "enc:insert_brass": {
-   "name": "Heat-set Insert Brass",
-   "catalog": "Enclosure/Fasteners & Inserts",
-   "tags": [
-    "insert",
-    "brass"
-   ],
-   "family": "metal:brass:satin",
-   "color": [
-    0.91,
-    0.78,
-    0.42
-   ]
-  },
   "pcb_finish:IMMERSION_SILVER": {
    "name": "Immersion Silver",
    "catalog": "PCB/Copper & Surface Finish",
@@ -1256,20 +1272,6 @@
     0.76866,
     1.0,
     0.00432
-   ]
-  },
-  "cmp:light_pipe": {
-   "name": "Light Pipe Clear PC",
-   "catalog": "Components/LEDs & Optics",
-   "tags": [
-    "light pipe",
-    "polycarbonate"
-   ],
-   "family": "glass",
-   "color": [
-    1.0,
-    1.0,
-    1.0
    ]
   },
   "pcb_mask:black:glossy": {
@@ -1733,6 +1735,21 @@
     1.0
    ]
   },
+  "cmp:light_pipe": {
+   "name": "Polycarbonate Clear",
+   "catalog": "Components/LEDs & Optics",
+   "tags": [
+    "polycarbonate",
+    "clear"
+   ],
+   "family": "glass",
+   "color": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "alias_of": "enc:pc_clear"
+  },
   "enc:pc_frosted": {
    "name": "Polycarbonate Frosted",
    "catalog": "Enclosure/Frosted & Diffusers",
@@ -1831,21 +1848,6 @@
     0.06,
     0.06,
     0.065
-   ]
-  },
-  "enc:screw_stainless": {
-   "name": "Screw Stainless A2",
-   "catalog": "Enclosure/Fasteners & Inserts",
-   "tags": [
-    "screw",
-    "fastener",
-    "stainless"
-   ],
-   "family": "metal:stainless:satin",
-   "color": [
-    0.67,
-    0.64,
-    0.6
    ]
   },
   "enc:screw_zinc": {
@@ -2148,6 +2150,22 @@
     0.6
    ]
   },
+  "enc:screw_stainless": {
+   "name": "Stainless Steel Satin (shells)",
+   "catalog": "Enclosure/Fasteners & Inserts",
+   "tags": [
+    "metal",
+    "connector",
+    "stainless"
+   ],
+   "family": "metal:stainless:satin",
+   "color": [
+    0.67,
+    0.64,
+    0.6
+   ],
+   "alias_of": "cmp:stainless_satin"
+  },
   "cmp:tantalum_yellow": {
    "name": "Tantalum Body Yellow",
    "catalog": "Components/Passives & Discretes",
@@ -2181,13 +2199,14 @@
    "catalog": "Components/Connector & Shield Metals",
    "tags": [
     "florence",
-    "project-tuned"
+    "project-tuned",
+    "matte tin"
    ],
-   "family": "metal:tin:satin",
+   "family": "metal:tin:matte",
    "color": [
-    0.8,
-    0.8,
-    0.78
+    0.66,
+    0.66,
+    0.64
    ]
   },
   "cmp:tinned_wire": {
@@ -2244,19 +2263,6 @@
     0.98039,
     0.98039,
     0.98039
-   ]
-  },
-  "legacy:wire_copper": {
-   "name": "Wire Copper",
-   "catalog": "Components/Wire & Leads",
-   "tags": [
-    "legacy"
-   ],
-   "family": "",
-   "color": [
-    0.47932,
-    0.17144,
-    0.0331
    ]
   },
   "legacy:wire_gold": {
