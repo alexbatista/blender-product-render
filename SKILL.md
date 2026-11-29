@@ -70,10 +70,11 @@ checklist at the end. Ask the user only what the scene can't tell you (marked **
 | 2d | **Fix normals** | `bpr_normals.fix_normals(target)` (dry run: `report_normals()`) | after repair; PCBs: after `bpr_pcb.classify()`. Ray-parity orientation on a welded copy (works on unwelded Altium/STEP bodies), plates by side tag; built-in audit (`audit_normals()`, 6-direction ray grid) re-runs bad objects — **report `audit.share`** (expect < 0.5 %) |
 | 2e | **Surface smoothing** | `bpr_mesh.smooth(target, plan=…)` then `shading_diagnostic(path)` | modifier stack per object: flat layers / Weighted Normal / Bevel + Weighted Normal / Subdivision / Remesh+Subd (all `BPR_*`, non-destructive); **look at the MatCap diagnostic** before shading |
 | 3 | Identify front | `bpr_camera.orientation_sheet(path)` → look → `bpr_camera.set_front("+Y")` | **ASK** if ambiguous |
-| 4a | PCB | `bpr_pcb.classify()` → `bpr_mesh.repair()` → `bpr_normals.fix_normals()` → **4a′** → `bpr_mesh.smooth()` → `assign_materials()` → `fix_layer_stack()` → `add_solder()` → `organize()` → **4c** | `add_solder()` makes smooth mounds with a Subdivision modifier (look at one joint in a macro preview); `references/pcb.md` |
+| 4a | PCB | `bpr_pcb.classify()` → `bpr_mesh.repair()` → `bpr_normals.fix_normals()` → **4a′** → `bpr_mesh.smooth()` → `assign_materials()` → `fix_layer_stack()` → `add_solder()` → `organize()` → **4c** → **4d** | `add_solder()` makes smooth mounds with a Subdivision modifier (look at one joint in a macro preview); `references/pcb.md` |
 | 4a′ | **Merged parts** | `bpr_parts.find_merged()` → `preview(obj, path)` per candidate → `split_metal(obj, hint=…, finish=…)` / `split_all(exclude=[…])` | connectors exported as one mesh/one colour (pins, SMD feet, hold-down tabs, shells fused into the housing): split by shape into `<name>_METAL` (contacts, `finish`) and `<name>_TABS` (stamped sheet: hold-down tabs, side brackets, tin); run after repair + normals; the halves are re-audited for normals after the split; **look at the red/grey previews from both sides** (`preview(..., view=…)`: pins usually exit on one side), use the user's context ("H2 é pin header", "contatos estanhados") for `hint`/`finish`, **ASK** when a part is ambiguous; `references/pcb.md` |
-| 4b | Enclosure | `bpr_import.name_parts()` → `separate_coplanar()` → `bpr_materials.assign_from_source_names(objs, process=…)` → **4c** | `references/materials.md`; **ASK** moulded vs printed, colours/finishes; show the part-name table and rename what the heuristics got wrong |
+| 4b | Enclosure | `bpr_import.name_parts()` → `separate_coplanar()` → `bpr_materials.assign_from_source_names(objs, process=…)` → **4c** → **4d** | `references/materials.md`; **ASK** moulded vs printed, colours/finishes; show the part-name table and rename what the heuristics got wrong |
 | 4c | **Coplanar validation** | loop `r = bpr_zfight.resolve()` until `r["clean"]` or not `r["more"]`, then `bpr_zfight.scan()` | mandatory after any layer/coplanar fix: exact scan for visible overlaps that remain (silk corners, shared outline edges, pad vs pour, sub-bodies) + automatic stagger/shrink + targeted pass; **report the final scan**; survivors → `check_camera(at_mm)` + macro preview + manual fix; `references/pcb.md` |
+| 4d | **Shade Smooth pass** | `bpr_mesh.ensure_smooth()` | mandatory after 4c and again after any later geometry edit (`split_metal`, re-`add_solder`, imported parts): every mesh body gets smooth shading with sharp edges marked by angle (40°), Subdivision cages fully smooth, CAD parts a `BPR_WeightedNormal`; skips `STUDIO_*`/`CAM_*` and objects tagged `bpr_keep_flat`; report `smoothed`; curved walls, pins, cylinders and bends must show no facet bands in the next preview; `references/mesh.md` |
 | 5 | Camera | `bpr_camera.create("hero_34", aspect="4:5", projection="perspective")` | main scene's shot; perspective is the default (it is what real cameras do); **ASK**/offer `projection="orthographic"` for technical, spec-sheet or exploded-diagram output (`"iso"` shot = true isometric); `references/camera.md` |
 | 6 | Studio | `bpr_studio.build("soft_highkey")` | after the camera (lights are placed camera-relative; size-aware glare guard); `references/lighting.md` |
 | 6b | **More shots** | `bpr_scene.new_shot(name, source=…)` | **every** additional view — preset, reference image, the user's current viewport, an existing camera, a screenshot — becomes its own scene `SHOT_<name>` with the full standard setup (shared product, own camera/rig/backdrop/world, preview render settings); never re-aim an existing shot; see *Shot scenes* below |
@@ -172,6 +173,10 @@ Florence enclosures default to injection-moulded VDI 30; use FDM when asked.
 - **Bad tessellation** (CAD sliver triangles, split seams, degenerate faces) → streaks and pinched
   highlights under smooth shading. `bpr_mesh.repair` + `smooth` (Weighted Normal, Bevel modifier,
   Subdivision/Remesh where appropriate) — verify with the MatCap `shading_diagnostic`.
+- **Flat-shaded bodies** (imports and every `separate`/split come in flat) → cylinders, pins, bends
+  and fillets show bands of flat facets. `bpr_mesh.ensure_smooth()` (stage 4d) shades every body
+  smooth with sharp edges by angle (40°: 12-segment curves at 30° blend, 45° chamfers and 90° edges
+  stay crisp). Polygonal silhouettes (a 12-gon hole outline) are geometry and stay visible.
 - **Inverted / mixed normals** (whole bodies inside-out, random triangle winding — Altium OBJ
   flips about half of each body's faces —, mirrored parts) → Cycles still draws them, but
   Fresnel, coat, transmission, SSS, bevel and bump all invert: white plastic goes grey, glass and
@@ -219,7 +224,7 @@ Florence enclosures default to injection-moulded VDI 30; use FDM when asked.
    `bpr_zfight.scan()` reports `clean: True`); no fireflies.
 3. Materials come from the library where one is adequate (the assignment table says so) and read
    correctly at delivery size: mask green (not white), traces faintly lighter,
-   gold pads, solder bright and smooth (no ridges or points), connector pins/feet/tabs metallic (not housing-coloured), plastic
+   gold pads, solder bright and smooth (no ridges or points), no flat facet bands on curved bodies, connector pins/feet/tabs metallic (not housing-coloured), plastic
    texture visible only up close.
 4. Framing: product fills ~60–75 % of the frame (hero) with breathing room; focus where intended.
 5. Matches the chosen reference category (compare side by side if the user gave references).

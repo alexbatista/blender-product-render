@@ -106,7 +106,10 @@ def _suggest(r, o):
         return "skip"
     cls = o.get("bpr_class")
     if cls in ("MASK", "SILK", "COPPER", "PAD", "VIA", "TESTPOINT", "FIDUCIAL", "CORE", "SOLDER"):
-        return "flat_layer"          # flat PCB layers: no bevel/subd, just clean flat shading
+        # PCB layers: no bevel/subd, but shade smooth by angle — the planes stay flat (their
+        # edges are sharp) while via barrels, round pads, plated/mounting holes and the board's
+        # rounded corners stop showing facets
+        return "smooth_angle"
     if cls == "COMPONENT":
         return "weighted"            # tiny parts: weighted normals, shader bevel does the edges
     if r["kind"] == "quad_subd":
@@ -200,11 +203,14 @@ def _flat(me):
             p.use_smooth = False
 
 
-def smooth(target=None, method="auto", plan=None, angle_deg=30.0, bevel_mm=0.4, bevel_segments=3,
+def smooth(target=None, method="auto", plan=None, angle_deg=40.0, bevel_mm=0.4, bevel_segments=3,
            voxel_mm=0.4, subd_levels=1, render_levels=2):
     """Apply a smoothing stack per object. Non-destructive: everything is a modifier named BPR_*
     (re-running replaces them; delete them to undo). method: 'auto' (use plan or analyze()),
-    'flat_layer', 'weighted', 'bevel_weighted', 'subsurf', 'remesh_subd', 'none'."""
+    'smooth_angle', 'weighted', 'bevel_weighted', 'subsurf', 'remesh_subd', 'flat_layer'
+    (faceted on purpose), 'none'. Every method except 'flat_layer'/'none' shades smooth with
+    sharp edges above `angle_deg`, so curved CAD surfaces lose their facets while real edges
+    stay crisp."""
     objs = [o for o in U.resolve_objects(target) if o.type == "MESH" and not o.name.startswith("STUDIO_")]
     if method == "auto" and plan is None:
         plan = analyze(objs)["plan"]
@@ -217,6 +223,8 @@ def smooth(target=None, method="auto", plan=None, angle_deg=30.0, bevel_mm=0.4, 
             pass
         elif m == "flat_layer":
             _flat(me)
+        elif m == "smooth_angle":
+            _smooth_data(me, angle_deg)
         elif m == "weighted":
             _smooth_data(me, angle_deg)
             wn = o.modifiers.new("BPR_WeightedNormal", "WEIGHTED_NORMAL")
@@ -253,6 +261,63 @@ def smooth(target=None, method="auto", plan=None, angle_deg=30.0, bevel_mm=0.4, 
         applied[m] = applied.get(m, 0) + 1
     U.refresh()
     return U.report(applied=applied, note="modifiers are named BPR_*; delete them to revert")
+
+
+def _has_subd(o):
+    return any(m.type == "SUBSURF" and m.show_render for m in o.modifiers)
+
+
+def ensure_smooth(target=None, angle_deg=40.0, min_smooth=0.95, weighted=True):
+    """Final shading pass of body preparation: no product mesh may show flat facets.
+
+    Run it after everything that creates or rebuilds geometry (split_metal, add_solder,
+    organize/join, zfight) and before look-dev; separated pieces always come out flat.
+    Studio/camera/diagnostic objects and objects with the custom property bpr_keep_flat are
+    skipped. For every other mesh:
+      - with a Subdivision modifier: every face smooth (the cage is meant to be round; edge
+        creases define its rims);
+      - otherwise, when fewer than `min_smooth` of its faces are smooth or it has no sharp-edge
+        data: shade smooth with sharp edges above `angle_deg` (the result of Blender's
+        "Shade Auto Smooth", stored on the mesh). 40 degrees because CAD/EDA exports
+        tessellate holes, pins and cylinders in ~12 segments (30 degrees per facet), which a
+        30-degree threshold leaves faceted, while 45-degree chamfers and 90-degree edges stay
+        crisp. A mesh shared by several objects is copied first so objects outside the target
+        never change. Components and enclosure parts also get a Weighted Normal modifier
+        (keep sharp) so large flat faces next to small bevels do not shade dark.
+    Returns how many objects were fixed and which still carry custom split normals (those
+    override the smooth flags; bpr_normals clears them when it flips faces).
+    """
+    objs = [o for o in U.resolve_objects(target) if o.type == "MESH"
+            and not o.name.startswith(("STUDIO_", "CAM_", "BPR_DIAG")) and not o.get("bpr_keep_flat")]
+    fixed, subd, custom = [], 0, []
+    for o in objs:
+        me = o.data
+        nf = len(me.polygons)
+        if nf == 0:
+            continue
+        sm = np.empty(nf, dtype=bool)
+        me.polygons.foreach_get("use_smooth", sm)
+        if _has_subd(o):
+            if not sm.all():
+                _smooth_data(me, 180.0)
+                subd += 1
+            continue
+        has_sharp = "sharp_edge" in me.attributes
+        if sm.mean() >= min_smooth and has_sharp:
+            continue
+        if me.users > 1:
+            o.data = me = me.copy()
+        _smooth_data(me, angle_deg)
+        cls = o.get("bpr_class")
+        if weighted and cls not in ("MASK", "SILK", "COPPER", "PAD", "VIA", "TESTPOINT", "FIDUCIAL",
+                                    "CORE", "SOLDER") and not any(m.type == "WEIGHTED_NORMAL" for m in o.modifiers):
+            wn = o.modifiers.new("BPR_WeightedNormal", "WEIGHTED_NORMAL")
+            wn.mode, wn.keep_sharp, wn.weight = "FACE_AREA", True, 50
+        fixed.append(o.name)
+        if getattr(me, "has_custom_normals", False):
+            custom.append(o.name)
+    return U.report(objects=len(objs), smoothed=len(fixed), subd_cages=subd,
+                    examples=fixed[:15], custom_normals=custom[:15])
 
 
 # ------------------------------------------------------------------ diagnostic render

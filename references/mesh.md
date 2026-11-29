@@ -38,7 +38,8 @@ repair merged 15k vertices and removed 43k degenerate faces in ~3 s.
 
 | Method (`smooth(method=…)`) | Stack | Pros | Cons | Use on |
 |---|---|---|---|---|
-| `flat_layer` | flat shading | exact, free | faceted on curves | PCB layers (mask, silk, copper, FR4), planar parts |
+| `smooth_angle` (default for PCB layers) | smooth shading + sharp edges by angle (40°) | removes facets on hole walls, board edges and rounded outlines; planar faces unchanged; free | no edge rounding | PCB layers (mask, silk, copper, FR4), planar parts |
+| `flat_layer` | flat shading | exact, free | faceted on every curve | only when facets are intended (tag the object `bpr_keep_flat`) |
 | `weighted` | smooth-by-angle + **Weighted Normal** (face area, keep sharp) | fixes CAD sliver streaks without changing shape; cheap | no real edge rounding | components, non-manifold shells, any CAD part |
 | `bevel_weighted` (default for welded CAD parts) | smooth-by-angle + **Bevel** (angle-limited 30°, 0.4 mm, 3 seg, harden normals, clamp) + Weighted Normal | real highlight-catching edges, works in EEVEE and for close macro, keeps shape | needs welded, mostly manifold mesh; more polygons | housings, covers, metal parts |
 | `subsurf` | smooth shading + **Subdivision Surface** | perfectly smooth curvature | lumps on triangulated CAD | quad/sub-d models only (`kind = quad_subd`) |
@@ -60,3 +61,28 @@ mesh. They combine well: modifier for the main edges, node for the rest.
 - Remesh too slow/lossy: increase `voxel_mm` for speed, decrease for detail; apply it to the
   single organic part, not the whole product.
 - Apply modifiers (Ctrl+A) only before exporting or exploding geometry; for rendering keep them live.
+
+## Shade Smooth pass (`ensure_smooth`)
+
+`bpr_mesh.ensure_smooth(target=None, angle_deg=40.0, min_smooth=0.95, weighted=True)` is the last
+body-preparation step (pipeline stage 4d). Run it after the coplanar validation and again after
+any operation that creates or rebuilds geometry (`split_metal`, `add_solder`, imported parts),
+because separated pieces come out flat-shaded.
+
+- Objects with a Subdivision modifier (solder mounds, sub-d parts): every face smooth; creases,
+  not sharp edges, define their rims.
+- Other meshes whose smooth fraction is below `min_smooth` or that have no `sharp_edge`
+  attribute: `shade_smooth()` + `set_sharp_from_angle(40°)`. A mesh shared by several objects
+  is copied first so one call never changes an object outside the target.
+- CAD parts that are not PCB layers get `BPR_WeightedNormal` (keep sharp) when they have none,
+  which keeps large flat faces flat next to the smoothed curves.
+- Skipped: `STUDIO_*`, `CAM_*`, `BPR_DIAG*` and objects with the custom property
+  `bpr_keep_flat`.
+- Returns `objects`, `smoothed`, `subd_cages`, `custom_normals`, `examples`; a second run
+  smooths 0 objects.
+
+Why 40°: CAD exports tessellate holes, pins and cylinders with ~12 segments (30° between
+facets), so a threshold above 30° blends them; 45° chamfers and 90° box edges stay crisp.
+Shade smooth only changes normals: the polygonal outline of a coarse hole or round corner is
+geometry, so fix that with a finer export or the Bevel/Subdivision methods above.
+
