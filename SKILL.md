@@ -70,8 +70,8 @@ checklist at the end. Ask the user only what the scene can't tell you (marked **
 | 2d | **Fix normals** | `bpr_normals.fix_normals(target)` (dry run: `report_normals()`) | after repair; PCBs: after `bpr_pcb.classify()`. Ray-parity orientation on a welded copy (works on unwelded Altium/STEP bodies), plates by side tag; built-in audit (`audit_normals()`, 6-direction ray grid) re-runs bad objects — **report `audit.share`** (expect < 0.5 %) |
 | 2e | **Surface smoothing** | `bpr_mesh.smooth(target, plan=…)` then `shading_diagnostic(path)` | modifier stack per object: flat layers / Weighted Normal / Bevel + Weighted Normal / Subdivision / Remesh+Subd (all `BPR_*`, non-destructive); **look at the MatCap diagnostic** before shading |
 | 3 | Identify front | `bpr_camera.orientation_sheet(path)` → look → `bpr_camera.set_front("+Y")` | **ASK** if ambiguous |
-| 4a | PCB | `bpr_pcb.classify()` → `bpr_mesh.repair()` → `bpr_normals.fix_normals()` → **4a′** → `bpr_mesh.smooth()` → `assign_materials()` → `fix_layer_stack()` → `add_solder()` → `organize()` → **4c** | `references/pcb.md` |
-| 4a′ | **Merged parts** | `bpr_parts.find_merged()` → `preview(obj, path)` per candidate → `split_metal(obj, hint=…, finish=…)` / `split_all(exclude=[…])` | connectors exported as one mesh/one colour (pins, SMD feet, hold-down tabs, shells fused into the housing): split by shape into `<name>_METAL` (after repair + normals: the wall-thickness rays need welded, outward-facing meshes); **look at the red/grey previews**, use the user's context ("H2 é pin header", "contatos estanhados") for `hint`/`finish`, **ASK** when a part is ambiguous; `references/pcb.md` |
+| 4a | PCB | `bpr_pcb.classify()` → `bpr_mesh.repair()` → `bpr_normals.fix_normals()` → **4a′** → `bpr_mesh.smooth()` → `assign_materials()` → `fix_layer_stack()` → `add_solder()` → `organize()` → **4c** | `add_solder()` makes smooth mounds with a Subdivision modifier (look at one joint in a macro preview); `references/pcb.md` |
+| 4a′ | **Merged parts** | `bpr_parts.find_merged()` → `preview(obj, path)` per candidate → `split_metal(obj, hint=…, finish=…)` / `split_all(exclude=[…])` | connectors exported as one mesh/one colour (pins, SMD feet, hold-down tabs, shells fused into the housing): split by shape into `<name>_METAL` (contacts, `finish`) and `<name>_TABS` (stamped sheet: hold-down tabs, side brackets, tin); run after repair + normals; the halves are re-audited for normals after the split; **look at the red/grey previews from both sides** (`preview(..., view=…)`: pins usually exit on one side), use the user's context ("H2 é pin header", "contatos estanhados") for `hint`/`finish`, **ASK** when a part is ambiguous; `references/pcb.md` |
 | 4b | Enclosure | `bpr_import.name_parts()` → `separate_coplanar()` → `bpr_materials.assign_from_source_names(objs, process=…)` → **4c** | `references/materials.md`; **ASK** moulded vs printed, colours/finishes; show the part-name table and rename what the heuristics got wrong |
 | 4c | **Coplanar validation** | loop `r = bpr_zfight.resolve()` until `r["clean"]` or not `r["more"]`, then `bpr_zfight.scan()` | mandatory after any layer/coplanar fix: exact scan for visible overlaps that remain (silk corners, shared outline edges, pad vs pour, sub-bodies) + automatic stagger/shrink + targeted pass; **report the final scan**; survivors → `check_camera(at_mm)` + macro preview + manual fix; `references/pcb.md` |
 | 5 | Camera | `bpr_camera.create("hero_34", aspect="4:5", projection="perspective")` | main scene's shot; perspective is the default (it is what real cameras do); **ASK**/offer `projection="orthographic"` for technical, spec-sheet or exploded-diagram output (`"iso"` shot = true isometric); `references/camera.md` |
@@ -187,9 +187,11 @@ Florence enclosures default to injection-moulded VDI 30; use FDM when asked.
   edge, pad vs pour) survive that and show as black dots/lines — `bpr_zfight` finds them
   exactly, fixes them and re-validates. Never declare the model clean without a clean `scan()`.
 - **Merged component bodies** (pins, feet and tabs fused into a connector housing with one
-  colour) → black or white "plastic" pins. `bpr_parts` finds them by shape (bars, bent sheet,
-  repeated blades, loose pin shells), previews the split and moves the metal into
-  `<name>_METAL` with a gold/tin/nickel material.
+  colour) → black or white "plastic" pins. `bpr_parts` finds them by shape (bars incl. bent
+  L-leads, bent sheet, repeated blades, loose pin shells), previews the split, moves contacts
+  into `<name>_METAL` (gold/tin) and tabs into `<name>_TABS` (tin), and re-checks normals.
+- **Blocky solder** → pointed tents on every lead. `add_solder()` builds tangent mounds with
+  elliptical contours and a Subdivision modifier; fillet height follows the pad width.
 - **Light in the camera's mirror direction** → white sheet of glare over glossy flat tops.
   `build(glare_guard=True)` swings such lights away (keeping the light's *edge*, not just its
   centre, outside the reflection; lifting it if swinging is not enough) and reports it. High
@@ -217,7 +219,7 @@ Florence enclosures default to injection-moulded VDI 30; use FDM when asked.
    `bpr_zfight.scan()` reports `clean: True`); no fireflies.
 3. Materials come from the library where one is adequate (the assignment table says so) and read
    correctly at delivery size: mask green (not white), traces faintly lighter,
-   gold pads, solder bright, connector pins/feet/tabs metallic (not housing-coloured), plastic
+   gold pads, solder bright and smooth (no ridges or points), connector pins/feet/tabs metallic (not housing-coloured), plastic
    texture visible only up close.
 4. Framing: product fills ~60–75 % of the frame (hero) with breathing room; focus where intended.
 5. Matches the chosen reference category (compare side by side if the user gave references).

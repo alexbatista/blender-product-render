@@ -114,6 +114,15 @@ contacts in identical sets), *loose pin shells* (small repeated pieces). Flat si
 | "o MK1 não tem metal" | `split_all(exclude=["CMP_…MK1…"])` |
 | a region is wrong in the preview | `pin_mm=` / `sheet_mm=` or `split_metal(..., faces=[...])` |
 
+Pins and stamped sheet are told apart: when a part has both (gold contacts + tin hold-down
+tabs or an odd-shaped side bracket), the contacts go to `<name>_METAL` in `finish` and the
+sheet to `<name>_TABS` — tin, or nickel when the sheet dominates (USB/SIM cage) — (`separate_tabs=True`). After the split both halves are audited
+together and re-oriented only if that lowers the visible back faces (`fix_normals=True`).
+The wall thickness used for the rules ignores the winding of the opposite face, so pins whose
+sides arrive inverted are still recognised. Bends are fans of narrow patches; they chain
+pin legs together so an L-shaped SMD lead is one pin (the JST leads on Florence were missed
+before this).
+
 The metal goes into `<name>_METAL` (`bpr_class=COMPONENT`, metal `bpr_family`), so
 `assign_materials`, `organize`, explode animations and `bpr_zfight` treat it as its own part.
 
@@ -161,11 +170,17 @@ For any other product with coplanar artefacts (labels, decals, duplicated bodies
 
 ## Solder
 
-`add_solder()` builds one mesh per side:
-- **Toe fillet** for pads sticking out of a component body: concave wedge rising toward the
-  part, `z = H·u^1.8·√(1−|s|⁴)` (u along pad→component, s across), H = 0.45·min(part height,
-  pad length) clamped to 0.05–0.35 mm.
-- **Dome** (0.05 mm) for pads fully under the body (QFN/BGA/thermal pads).
+`add_solder()` builds one mesh per side of smooth mounds ("little mountains"):
+- Profile `h = H·(1 − ρ²)²`, ρ from the peak (0) to the pad outline (1): tangent to the pad at
+  the rim (wetting) and round on top. The outline is the pad's top hull with rounded corners;
+  inner contours are smoothed progressively into an ellipse, so no ridge or point forms.
+- **Toe fillet** (lead or termination ending on the pad): peak 30 % of the way toward the
+  component, H = 0.35 × pad width (≤ 0.45 × component height), clamped to 0.04–0.2 mm.
+- **Dome** (0.05 mm, centred) for pads fully under the body (QFN/BGA/thermal pads).
+- A Subdivision modifier `BPR_SolderSubd` (1 viewport / 2 render) smooths it further; the rim
+  on the pad is creased so it stays flat on the pad. Raise `segments`/`rings` for macro shots.
+The previous wedge profile (`u^1.8`, H up to 0.35 mm from the component height) made tall,
+pointed "tents" on connector leads.
 Test points and fiducials are left bare. THT joints (cones around pins on the bottom side) are
 not generated — add manually if the bottom is shown.
 

@@ -33,7 +33,10 @@ How parts are recognised
    text, 0.01 mm thick, out) (a 0.64 mm header pin, a 0.5 mm JST contact, a bent SMD foot).
    A patch is *sheet-like* when the wall is thinner than `sheet_mm` (0.32 mm) — stamped
    metal: USB/SIM shells, hold-down tabs. Moulded plastic walls are thicker than that.
-   Small end caps (pin tips, chamfers) join an adjacent bar patch.
+   Small patches (pin tips, chamfers, the narrow strips of a rolled bend) join bar/sheet
+   patches and may chain through each other, so the two legs of an L-shaped SMD lead stay one
+   pin. The thickness ray accepts an opposite face of either winding: pins fused into a housing
+   often arrive with inverted sides.
 4. Connected bar/sheet patches form candidate parts. A part is metal when
    - it contains ≥ 0.5 mm² of sheet that is *bent*: sheet faces at > 60° to the main sheet
      face with ≥ 10 % of its area, each rising ≥ 2 × the sheet thickness, or a rolled bend
@@ -89,6 +92,10 @@ HINTS = {  # pin_mm, sheet_mm, need_repeat_or_board, sheets_on
 
 # ----------------------------------------------------------------- analysis
 
+# Faces of the last analyze() per object that are stamped sheet (shells, hold-down tabs) rather
+# than contacts; split_metal uses it to give tabs their own object and finish.
+LAST_SHEET_FACES = {}
+
 def _patches(bm, ang):
     cos_a = math.cos(math.radians(ang))
     patch = [-1] * len(bm.faces)
@@ -135,7 +142,9 @@ def _patch_info(groups, bvh):
         big = fl[int(np.argmax(areas))]
         nb = big.normal
         hit = bvh.ray_cast(big.calc_center_median() - nb * 1e-7, -nb, 0.05)
-        th = hit[3] if (hit[0] is not None and hit[1].dot(nb) < -0.9) else 1.0
+        # any parallel face counts (|dot|): the opposite wall may still be wound the wrong way
+        # here — pins fused into a housing are exactly where ray-parity normals go wrong
+        th = hit[3] if (hit[0] is not None and abs(hit[1].dot(nb)) > 0.9) else 1.0
         info.append(dict(area=area, n=n, minor=minor, major=major, th=th,
                          zmin=float(pts[:, 2].min()), zmax=float(pts[:, 2].max()),
                          lo=pts.min(0), hi=pts.max(0)))
@@ -176,7 +185,9 @@ def analyze(obj, hint="auto", pin_mm=None, sheet_mm=None, ang=8.0, debug=False):
     shp = [sheets_on and sheet > 0 and 0.03 * MM <= i["th"] <= sheet for i in info]
     cap = [i["major"] <= pin * 1.3 and i["area"] <= (pin * 1.3) ** 2 for i in info]
     def components(core):
-        member = [core[k] or (cap[k] and any(core[j] for j in adj[k])) for k in range(len(groups))]
+        # caps may chain through caps: a rolled bend is a fan of narrow patches, none of which
+        # is a bar on its own, between the two straight legs of a pin
+        member = [core[k] or cap[k] for k in range(len(groups))]
         comp, out = [-1] * len(groups), []
         for k in range(len(groups)):
             if not member[k] or comp[k] >= 0:
@@ -190,7 +201,8 @@ def analyze(obj, hint="auto", pin_mm=None, sheet_mm=None, ang=8.0, debug=False):
                     if member[b] and comp[b] < 0:
                         comp[b] = cid
                         st.append(b)
-            out.append(lst)
+            if any(core[k] for k in lst):
+                out.append(lst)
         return out
     parts = [("part", p) for p in components([b or t for b, t in zip(bar, shp)])]
     # per-part geometry
@@ -229,7 +241,7 @@ def analyze(obj, hint="auto", pin_mm=None, sheet_mm=None, ang=8.0, debug=False):
     sigs = {}
     for r in rows:
         sigs[r["sig"]] = sigs.get(r["sig"], 0) + 1
-    metal = set()
+    metal, sheet_metal = set(), set()
     kinds = {"bar": 0, "sheet": 0, "rejected": 0}
     for r in rows:
         rep_n = sigs[r["sig"]]
@@ -245,6 +257,8 @@ def analyze(obj, hint="auto", pin_mm=None, sheet_mm=None, ang=8.0, debug=False):
         if is_sheet or (is_bar and ctx):
             metal.update(r["patches"])
             kinds["sheet" if is_sheet else "bar"] += 1
+            if is_sheet and not is_blade:
+                sheet_metal.update(r["patches"])
         elif is_bar:
             kinds["rejected"] += 1
     faces = {f.index for f in bm.faces if patch[f.index] in metal}
@@ -282,6 +296,7 @@ def analyze(obj, hint="auto", pin_mm=None, sheet_mm=None, ang=8.0, debug=False):
                     loose += 1
                 faces.update(fl)
     faces = sorted(faces)
+    LAST_SHEET_FACES[o.name] = sorted(f.index for f in bm.faces if patch[f.index] in sheet_metal)
     total = len(bm.faces)
     if debug:
         print([(r["kind"], len(r["patches"]), round(r["w"] * 1e3, 2), round(r["length"] * 1e3, 2),
@@ -323,7 +338,7 @@ HINT_FINISH = {"pin_header": "gold", "box_header": "gold", "usb": "nickel", "shi
 
 
 def split_metal(obj, hint="auto", finish="auto", faces=None, pin_mm=None, sheet_mm=None,
-                separate=True):
+                separate=True, fix_normals=True, separate_tabs=True):
     """Move the metal faces of `obj` into `<name>_METAL` (or a second material slot).
 
     finish: "gold" (header/IDC contacts), "tin" (wire-to-board, feet, tabs), "nickel" (shells),
@@ -331,6 +346,15 @@ def split_metal(obj, hint="auto", finish="auto", faces=None, pin_mm=None, sheet_
     mostly stamped sheet (shells, cages). The user's word always wins ("os pinos são
     estanhados" → finish="tin").
     separate=False keeps one object and only adds a metal material slot on those faces.
+    separate_tabs: when a part has both contacts and stamped sheet (hold-down tabs, a side
+    bracket of odd shape, a USB/SIM cage), the sheet goes to `<name>_TABS` — tin for tabs,
+    nickel when the sheet dominates (a shell) — and the contacts to `<name>_METAL` in `finish`
+    (auto: gold).
+    fix_normals: audit both halves together after the split and re-orient them when more than
+    1 % of the visible faces are back faces, keeping the change only if the audit improves. Pins fused
+    into a housing are where orientation most often goes wrong (a pin face "sees" the housing
+    walls around it); run bpr_normals.fix_normals on the whole part *before* splitting (stage
+    2d) and let this check catch what is left.
     """
     import bpr_materials as M
     o = bpy.data.objects[obj] if isinstance(obj, str) else obj
@@ -340,6 +364,7 @@ def split_metal(obj, hint="auto", finish="auto", faces=None, pin_mm=None, sheet_
         rep = U.report(object=o.name, metal_faces=len(faces), hint="manual")
     if not faces:
         return U.report(split=False, **rep)
+    finish_was_auto = finish == "auto"
     if finish == "auto":
         p = rep.get("parts", {})
         finish = HINT_FINISH.get(hint) or (
@@ -361,29 +386,81 @@ def split_metal(obj, hint="auto", finish="auto", faces=None, pin_mm=None, sheet_
         me.polygons.foreach_set("material_index", mi)
         me.update()
         return U.report(split=True, separate=False, material=mat.name, **rep)
-    new = o.copy()
-    new.data = me.copy()
-    new.name = new.data.name = f"{o.name}_METAL"
-    for c in o.users_collection:
-        c.objects.link(new)
-    for ob, drop in ((o, sel), (new, ~sel)):
-        bm = bmesh.new()
-        bm.from_mesh(ob.data)
-        bm.faces.ensure_lookup_table()
-        bmesh.ops.delete(bm, geom=[bm.faces[i] for i in np.flatnonzero(drop)], context="FACES")
-        loose = [v for v in bm.verts if not v.link_faces]
-        bmesh.ops.delete(bm, geom=loose, context="VERTS")
-        bm.to_mesh(ob.data)
-        bm.free()
-        ob.data.update()
-    new.data.materials.clear()
-    new.data.materials.append(mat)
-    new["bpr_class"] = "COMPONENT"
-    new["bpr_family"] = fam
-    new["bpr_split_from"] = o.name
-    o["bpr_has_metal_split"] = new.name
+    # tabs/shells (stamped sheet) and contacts (pins) get their own objects when both exist:
+    # contacts take the requested finish, tabs stay tin unless the whole part is sheet metal
+    tabs = np.zeros(len(me.polygons), bool)
+    if separate_tabs and rep.get("hint") != "manual":
+        tf = [i for i in LAST_SHEET_FACES.get(o.name, []) if i < len(tabs)]
+        tabs[tf] = True
+        tabs &= sel
+        if tabs.all() or not (sel & ~tabs).any():
+            tabs[:] = False                       # only sheet metal: one object, one finish
+    # a cage/shell dwarfs its contacts; hold-down tabs do not
+    shell_like = int(tabs.sum()) > 3 * int((sel & ~tabs).sum())
+    if tabs.any() and finish_was_auto and not HINT_FINISH.get(hint):
+        fam, mat = "gold", M.component_material("gold")      # contacts next to a shell/tabs
+    groups = [("_METAL", sel & ~tabs, mat, fam)]
+    if tabs.any():
+        tfam = "metal_nickel" if shell_like else "metal_tin"   # USB/SIM cages vs solder tabs
+        groups.append(("_TABS", tabs, M.component_material(tfam), tfam))
+    made = []
+    for suffix, keep, gmat, gfam in groups:
+        new = o.copy()
+        new.data = me.copy()
+        new.name = new.data.name = f"{o.name}{suffix}"
+        for c in o.users_collection:
+            c.objects.link(new)
+        _keep_faces(new, keep)
+        new.data.materials.clear()
+        new.data.materials.append(gmat)
+        new["bpr_class"] = "COMPONENT"
+        new["bpr_family"] = gfam
+        new["bpr_split_from"] = o.name
+        made.append(new)
+    _keep_faces(o, ~sel)
+    o["bpr_has_metal_split"] = ",".join(n.name for n in made)
     U.refresh()
-    return U.report(split=True, separate=True, metal_object=new.name, material=mat.name, **rep)
+    nrep = None
+    if fix_normals:
+        nrep = _reorient_if_better([o] + made)
+    return U.report(split=True, separate=True, metal_object=made[0].name,
+                    tabs_object=made[1].name if len(made) > 1 else None,
+                    material=mat.name, normals=nrep, **rep)
+
+
+def _keep_faces(ob, keep):
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bm.faces.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[bm.faces[i] for i in np.flatnonzero(~keep)], context="FACES")
+    loose = [v for v in bm.verts if not v.link_faces]
+    bmesh.ops.delete(bm, geom=loose, context="VERTS")
+    bm.to_mesh(ob.data)
+    bm.free()
+    ob.data.update()
+
+
+def _reorient_if_better(parts, threshold=0.01):
+    """Audit the split halves *together* (faces of a pin buried in the housing stay hidden, as
+    in the render); if more than `threshold` of the visible faces are back faces, re-run the
+    normal fix on each half and keep it only if the joint audit improves."""
+    import bpr_normals as NR
+    before = NR.audit_normals(list(parts), grid=80)["share"]
+    if before <= threshold:
+        return {"back_share": before, "action": "kept"}
+    keeps = {ob.name: ob.data.copy() for ob in parts}
+    NR.fix_normals(list(parts), verify=False)
+    after = NR.audit_normals(list(parts), grid=80)["share"]
+    if after < before:
+        for m in keeps.values():
+            bpy.data.meshes.remove(m)
+        return {"back_share": after, "was": before, "action": "re-oriented"}
+    for ob in parts:
+        old, keep = ob.data, keeps[ob.name]
+        ob.data = keep
+        keep.name = old.name
+        bpy.data.meshes.remove(old)
+    return {"back_share": before, "tried": after, "action": "kept (re-run was not better)"}
 
 
 def split_all(target=None, finish="auto", min_share=0.03, exclude=()):
@@ -401,10 +478,12 @@ def split_all(target=None, finish="auto", min_share=0.03, exclude=()):
 
 # ----------------------------------------------------------------- visual check
 
-def preview(obj, path, hint="auto", faces=None, size=600, samples=16, **kw):
+def preview(obj, path, hint="auto", faces=None, size=600, samples=16, view=(1, -1.3, 1.1), **kw):
     """Render `obj` alone with metal faces red and plastic grey, saved to `path`.
 
     Runs on a temporary scene, so the user's scene, camera and lights are untouched.
+    view: direction from the part to the camera; render both sides of connectors
+    (e.g. (1, -1.3, 1.1) and (-1, 1.3, 1.1)) — pins usually exit on one side only.
     """
     o = bpy.data.objects[obj] if isinstance(obj, str) else obj
     if faces is None:
@@ -442,7 +521,7 @@ def preview(obj, path, hint="auto", faces=None, size=600, samples=16, **kw):
         cam.data.type = "ORTHO"
         cam.data.ortho_scale = r * 1.4
         cam.data.clip_start, cam.data.clip_end = 1e-5, 1.0
-        cam.location = c + Vector((1, -1.3, 1.1)).normalized() * r * 4
+        cam.location = c + Vector(view).normalized() * r * 4
         cam.rotation_euler = (c - cam.location).to_track_quat("-Z", "Y").to_euler()
         sc.render.engine = "CYCLES"
         sc.cycles.samples = samples

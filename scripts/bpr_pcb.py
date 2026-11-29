@@ -439,12 +439,32 @@ def _pad_top_outline(o, sgn):
     return _hull2d([(p.x, p.y) for p in top]), zt
 
 
-def add_solder(target=None, rings=6, base_um=8.0, h_min_mm=0.05, h_max_mm=0.35, dome_mm=0.05):
-    """Generate solder joints on pads covered by a component footprint.
+def _chaikin(poly, iters=2):
+    """Round the corners of a closed polygon (corner cutting keeps it inside the original)."""
+    for _ in range(iters):
+        out = []
+        for i in range(len(poly)):
+            p, q = Vector(poly[i]), Vector(poly[(i + 1) % len(poly)])
+            out += [p.lerp(q, 0.25), p.lerp(q, 0.75)]
+        poly = out
+    return poly
 
-    Toe fillet (pad sticks out of the body): concave wedge rising toward the component,
-    z = H·u^1.8·√(1−|s|⁴), u along pad→component, s across. Pad fully under the body
-    (QFN/BGA/thermal): low dome. One mesh object per side with PCB_Solder material.
+
+def add_solder(target=None, rings=8, segments=36, base_um=8.0, h_min_mm=0.04, h_max_mm=0.2,
+               dome_mm=0.05, subdivide=1, render_subdivide=2):
+    """Generate smooth solder joints ("little mountains") on pads covered by a component.
+
+    Shape: a mound over the pad footprint, height h = H·(1 − ρ²)², where ρ runs from the peak
+    (0) to the pad outline (1): it meets the pad tangentially (wetting) and has a rounded top.
+    Contours turn from the pad's rounded rectangle at the rim into an ellipse near the top, so
+    no crease or point forms anywhere. For a lead or termination that ends on the pad (toe
+    fillet) the peak sits 30 % of the way toward the component and H = 0.35 × pad width
+    (≤ 0.45 × component height), clamped to [h_min, h_max]; a pad fully under a body
+    (QFN/thermal) gets a low centred dome (`dome_mm`). The outline is the pad's top hull with
+    rounded corners (Chaikin), `segments` points; `rings` rings, denser near the rim.
+    A Subdivision modifier (BPR_SolderSubd: `subdivide` in the viewport, `render_subdivide` in
+    renders) smooths it further; the rim on the pad is creased so it stays on the pad instead
+    of curling up. One mesh object per side with the PCB_Solder material.
     """
     U.refresh()
     objs = [o for o in U.resolve_objects(target) if o.type == "MESH" and o.get("bpr_class")]
@@ -457,6 +477,7 @@ def add_solder(target=None, rings=6, base_um=8.0, h_min_mm=0.05, h_max_mm=0.35, 
             continue
         cinfo = [(c, U.bbox_info([c])) for c in comps]
         bm = bmesh.new(); n = 0
+        crease = bm.edges.layers.float.get("crease_edge") or bm.edges.layers.float.new("crease_edge")
         for p in pads:
             hull, zt = _pad_top_outline(p, sgn)
             if len(hull) < 3:
@@ -480,48 +501,57 @@ def add_solder(target=None, rings=6, base_um=8.0, h_min_mm=0.05, h_max_mm=0.35, 
             pad_len = (pmx - pmn).length
             body_covers = (ci["min"].x <= pmn.x and ci["max"].x >= pmx.x and ci["min"].y <= pmn.y and ci["max"].y >= pmx.y)
             comp_h = (ci["max"].z - zt) if sgn > 0 else (zt - ci["min"].z)
-            poly = _resample(hull)
+            poly = _resample(_chaikin(_resample(hull, max(segments, 24))), segments)
+            m0 = len(poly)
             cen = sum(poly, Vector((0, 0))) / len(poly)
             z0 = zt + sgn * 1e-6
             if body_covers or d.length < pad_len * 0.08:
-                H = dome_mm / 1000.0; mode = "dome"; dn = Vector((1, 0)); per = Vector((0, 1))
+                H = dome_mm / 1000.0
+                peak = cen
             else:
-                mode = "toe"; dn = d.normalized(); per = Vector((-dn.y, dn.x))
-                H = max(h_min_mm / 1000.0, min(h_max_mm / 1000.0, 0.45 * min(abs(comp_h), pad_len)))
-            us = [(q - cen).dot(dn) for q in poly]; vs = [(q - cen).dot(per) for q in poly]
-            umin, umax = min(us), max(us); vmax = max(abs(v) for v in vs) or 1e-9
+                dn = d.normalized()
+                per = Vector((-dn.y, dn.x))
+                pad_w = max((q - cen).dot(per) for q in poly) - min((q - cen).dot(per) for q in poly)
+                # a fillet is about as tall as a third of the pad width (lead/termination wets up
+                # its end), never the component height: that made tall pointed tents
+                H = max(h_min_mm / 1000.0, min(h_max_mm / 1000.0, 0.35 * pad_w, 0.45 * abs(comp_h)))
+                reach = min(max((q - cen).dot(dn) for q in poly), pad_len)
+                peak = cen + dn * (0.3 * reach)        # toward the component, well inside
             base = base_um * 1e-6
-
-            def height(q, ringfrac):
-                if mode == "dome":
-                    return base + H * (1 - (1 - ringfrac) ** 2) ** 0.6
-                u = ((q - cen).dot(dn) - umin) / max(umax - umin, 1e-9)
-                s = min(1.0, abs((q - cen).dot(per)) / vmax)
-                return base + H * (u ** 1.8) * max(0.0, 1 - s ** 4) ** 0.5
+            # ring fractions: 1 = outline … small = near the peak; denser toward the rim. Inner
+            # rings are smoothed progressively so the contours turn from the pad's rounded
+            # rectangle into an ellipse — no hip-roof creases running to the top.
+            fr = [1.0 - (k / rings) ** 1.35 for k in range(rings)] + [0.07]
             grid = []
-            for k in range(rings):
-                f = 1.0 - k / rings
-                ring = []
-                for q in poly:
-                    qq = cen + (q - cen) * f
-                    ring.append(bm.verts.new((qq.x, qq.y, z0 + sgn * height(qq, 1 - f))))
+            for f in fr:
+                h = base + H * max(0.0, 1.0 - f * f) ** 2
+                ring2 = [peak + (q - peak) * f for q in poly]
+                for _ in range(int(round((1.0 - f) * 14))):
+                    ring2 = [(ring2[i - 1] + ring2[i] * 2 + ring2[(i + 1) % m0]) * 0.25 for i in range(m0)]
+                ring = [bm.verts.new((r.x, r.y, z0 + sgn * h)) for r in ring2]
                 grid.append(ring)
-            ctr = bm.verts.new((cen.x, cen.y, z0 + sgn * height(cen, 1.0)))
+            top = bm.verts.new((peak.x, peak.y, z0 + sgn * (base + H)))
             m = len(poly)
-            for k in range(rings - 1):
+            for k in range(len(grid) - 1):
                 for i in range(m):
                     a, b2 = grid[k][i], grid[k][(i + 1) % m]
                     c2, d2 = grid[k + 1][(i + 1) % m], grid[k + 1][i]
                     bm.faces.new((a, b2, c2, d2) if sgn > 0 else (d2, c2, b2, a))
             for i in range(m):
                 a, b2 = grid[-1][i], grid[-1][(i + 1) % m]
-                bm.faces.new((a, b2, ctr) if sgn > 0 else (ctr, b2, a))
-            bot = [bm.verts.new((q.x, q.y, z0)) for q in poly]
+                bm.faces.new((a, b2, top) if sgn > 0 else (top, b2, a))
+            # rim (outline at the base height) + flat bottom on the pad
+            rim = [bm.verts.new((q.x, q.y, z0)) for q in poly]
             for i in range(m):
                 a, b2 = grid[0][i], grid[0][(i + 1) % m]
-                c2, d2 = bot[(i + 1) % m], bot[i]
+                c2, d2 = rim[(i + 1) % m], rim[i]
                 bm.faces.new((d2, c2, b2, a) if sgn > 0 else (a, b2, c2, d2))
-            bm.faces.new(list(reversed(bot)) if sgn > 0 else bot)
+            bm.faces.new(list(reversed(rim)) if sgn > 0 else rim)
+            bm.edges.ensure_lookup_table()
+            for i in range(m):
+                for e in (bm.edges.get((grid[0][i], grid[0][(i + 1) % m])), bm.edges.get((rim[i], rim[(i + 1) % m]))):
+                    if e is not None:
+                        e[crease] = 1.0
             n += 1
         if n == 0:
             bm.free(); continue
@@ -537,11 +567,18 @@ def add_solder(target=None, rings=6, base_um=8.0, h_min_mm=0.05, h_max_mm=0.35, 
             ob.data = me
         ob.data.materials.clear(); ob.data.materials.append(mat)
         ob["bpr_class"], ob["bpr_side"] = "SOLDER", side
+        if subdivide or render_subdivide:
+            sd = ob.modifiers.get("BPR_SolderSubd") or ob.modifiers.new("BPR_SolderSubd", "SUBSURF")
+            sd.levels, sd.render_levels = subdivide, render_subdivide
+            try:
+                sd.use_creases = True
+            except AttributeError:
+                pass
         root = bpy.data.objects.get("PRODUCT_ROOT")
         if root:
             ob.parent = root; ob.matrix_parent_inverse = root.matrix_world.inverted()
         made[side] = n
-    return U.report(solder_joints=made)
+    return U.report(solder_joints=made, subdivision=[subdivide, render_subdivide])
 
 
 # ----------------------------------------------------------------- organise
