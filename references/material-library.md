@@ -74,8 +74,10 @@ Nothing exists twice, in the library or in a project:
 - **Project file:** `get()` reuses what is already there before appending: a local copy with the
   key or the library name, the project original it was taken from (`PROJECT_MAP` name such as
   `CMP_metal_tin`), or a linked copy; `.001` images/node groups dragged in by an append are merged.
-- **Cleaning a file:** `bpr_library.consolidate(refresh=False, dry_run=False)` merges Library
-  datablocks that point to the same file, all materials that are the same library key (and untagged
+- **Cleaning a file:** `bpr_library.consolidate(refresh=False, dry_run=False)` remaps the IDs of
+  Library datablocks that point to the same file onto one of them (never `bpy.data.libraries.remove()`:
+  it deletes every ID read from that path, the kept library's too; the unused duplicate is not
+  written on save), merges all materials that are the same library key (and untagged
   twins with the same graph), and `.001` dependencies. `refresh=True` replaces each by a fresh copy
   of the installed library (limit it with `keys=[...]` to the materials an update changed, so
   local tweaks of the others survive) — the way to bring a library update (e.g. the ceramic MLCC body, matte

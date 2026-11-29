@@ -96,6 +96,7 @@ def test_consolidate_merges_copies_and_refreshes():
     assert len(tins) == 1, [m.name for m in tins]
     t = tins.pop()
     assert t.get("bpr_key") == "cmp:metal_tin"
+    assert t.name == "Tin Plating (leads, terminations)", t.name     # no ".001" left behind
     p = next(n for n in t.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
     assert p.inputs["Normal"].is_linked                         # the fresh (matte) library version
     assert not [m for m in bpy.data.materials if "Tin" in m.name and m is not t and m.users]

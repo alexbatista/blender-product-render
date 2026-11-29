@@ -551,7 +551,11 @@ DEDUPE_PREFER = ["enc:pc_clear", "cmp:stainless_satin", "cmp:phosphor_bronze", "
 
 def consolidate(refresh=False, dry_run=False, keys=None):
     """Remove duplicates from the open PROJECT file (not the library):
-      - Library datablocks pointing to the same file: users moved to one, the rest removed;
+      - Library datablocks pointing to the same file: the IDs of the duplicates are remapped to
+        their twins in the kept one. The duplicate Library datablocks are NOT removed:
+        bpy.data.libraries.remove() deletes every ID read from that file, the kept library's
+        included (same path), which empties the material slots that used them. A Library with
+        no used IDs is not written, so it disappears when the file is saved;
       - several materials that are the same library key (tagged copies, the PROJECT_MAP
         original such as CMP_metal_tin, a linked copy, or an untagged material with the same
         node graph as one of those): one kept, users remapped, the rest removed;
@@ -584,9 +588,8 @@ def consolidate(refresh=False, dry_run=False, keys=None):
                 twin = next((x for x in (coll or []) if x.library == keep and x.name == d.name), None)
                 if twin is not None and not dry_run:
                     d.user_remap(twin); moved += 1
-            rep["libraries"].append({"kept": keep.name, "removed": other.name, "remapped": moved})
-            if not dry_run:
-                bpy.data.libraries.remove(other)
+            rep["libraries"].append({"kept": keep.name, "duplicate": other.name, "remapped": moved,
+                                     "note": "dropped when the file is saved"})
     # 2) one material per library key
     lib = find()
     idx = lib["index"] if lib else {}
@@ -627,6 +630,9 @@ def consolidate(refresh=False, dry_run=False, keys=None):
             m.user_remap(target)
             if m.library is None:
                 bpy.data.materials.remove(m)
+        clean = _base(target.name)
+        if clean != target.name and clean not in bpy.data.materials:
+            target.name = clean                 # the fresh copy came in as ".001" next to the old one
     if not dry_run:
         rep["dependencies"] = _merge_appended_dependencies()
     return rep
