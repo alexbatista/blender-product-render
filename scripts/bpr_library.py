@@ -164,8 +164,11 @@ def migrate_backups(target):
             dst += "_migrated"
         shutil.move(src, dst)
         n += 1
-    if not os.listdir(old):
-        os.rmdir(old)
+    try:
+        if not os.listdir(old):
+            os.rmdir(old)
+    except OSError:
+        pass        # OneDrive/Dropbox may hold the folder; an empty folder lists no assets
     return n
 
 
