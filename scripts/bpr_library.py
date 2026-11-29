@@ -549,7 +549,7 @@ def dedupe_library(prefer=None):
 DEDUPE_PREFER = ["enc:pc_clear", "cmp:stainless_satin", "cmp:phosphor_bronze", "legacy:copper"]
 
 
-def consolidate(refresh=False, dry_run=False):
+def consolidate(refresh=False, dry_run=False, keys=None):
     """Remove duplicates from the open PROJECT file (not the library):
       - Library datablocks pointing to the same file: users moved to one, the rest removed;
       - several materials that are the same library key (tagged copies, the PROJECT_MAP
@@ -558,7 +558,9 @@ def consolidate(refresh=False, dry_run=False):
       - ".001" images / node groups duplicating an existing one.
     refresh=True replaces each consolidated material by a fresh copy from the installed library
     (picks up library updates such as the ceramic MLCC body or matte tin) instead of keeping
-    the oldest local one. Returns what was (or, with dry_run, would be) merged."""
+    the most-used local one; `keys` limits the refresh to those library keys (e.g. the ones a
+    library update changed) so local tweaks of every other material survive. Returns what was
+    (or, with dry_run, would be) merged."""
     rep = {"libraries": [], "materials": [], "dependencies": 0}
     # 1) one Library datablock per file
     by_path = {}
@@ -607,9 +609,10 @@ def consolidate(refresh=False, dry_run=False):
                 groups[k].append(m)
     for key, mats in groups.items():
         live = [m for m in mats if m.users or m.library is None]
-        if len(live) < 2 and not (refresh and live):
+        do_refresh = refresh and (keys is None or key in keys)
+        if len(live) < 2 and not (do_refresh and live):
             continue
-        if refresh and not dry_run and lib:
+        if do_refresh and not dry_run and lib:
             target = _fresh_copy(key, idx)
         else:
             local = [m for m in live if m.library is None]

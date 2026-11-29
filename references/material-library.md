@@ -77,7 +77,8 @@ Nothing exists twice, in the library or in a project:
 - **Cleaning a file:** `bpr_library.consolidate(refresh=False, dry_run=False)` merges Library
   datablocks that point to the same file, all materials that are the same library key (and untagged
   twins with the same graph), and `.001` dependencies. `refresh=True` replaces each by a fresh copy
-  of the installed library — the way to bring a library update (e.g. the ceramic MLCC body, matte
+  of the installed library (limit it with `keys=[...]` to the materials an update changed, so
+  local tweaks of the others survive) — the way to bring a library update (e.g. the ceramic MLCC body, matte
   tin) into an existing scene, since local copies never change by themselves.
 
 ## Catalogue tree

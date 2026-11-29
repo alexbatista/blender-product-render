@@ -101,3 +101,17 @@ def test_consolidate_merges_copies_and_refreshes():
     assert not [m for m in bpy.data.materials if "Tin" in m.name and m is not t and m.users]
     again = L.consolidate()
     assert not [x for x in again["materials"] if x["merged"]], again
+
+
+def test_consolidate_refresh_limited_to_keys():
+    _use_bundled()
+    tin = bpy.data.materials.new("CMP_metal_tin")
+    mask = bpy.data.materials.new("PCB_Mask_green_glossy")
+    mask["tweak"] = 1
+    for m in (tin, mask):
+        o = bpy.data.objects.new("o_" + m.name, bpy.data.meshes.new(m.name))
+        o.data.materials.append(m)
+        bpy.context.scene.collection.objects.link(o)
+    L.consolidate(refresh=True, keys=["cmp:metal_tin"])
+    assert bpy.data.objects["o_PCB_Mask_green_glossy"].data.materials[0].get("tweak") == 1
+    assert bpy.data.objects["o_CMP_metal_tin"].data.materials[0].name.startswith("Tin Plating")
