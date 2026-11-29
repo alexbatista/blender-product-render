@@ -68,17 +68,17 @@ checklist at the end. Ask the user only what the scene can't tell you (marked **
 | 2b | **Mesh check** | `bpr_mesh.analyze(target)` | read-only: slivers, unwelded seams, degenerate/loose geometry, non-manifold, ngons + a per-object smoothing plan; tell the user what was found; `references/mesh.md` |
 | 2c | **Mesh repair** | `bpr_mesh.repair(target)` | weld 1 µm seams, remove degenerate faces and loose bits |
 | 2d | **Fix normals** | `bpr_normals.fix_normals(target)` (dry run: `report_normals()`) | after repair; PCBs: after `bpr_pcb.classify()`. Ray-parity orientation on a welded copy (works on unwelded Altium/STEP bodies), plates by side tag; built-in audit (`audit_normals()`, 6-direction ray grid) re-runs bad objects — **report `audit.share`** (expect < 0.5 %) |
-| 2e | **Surface smoothing** | `bpr_mesh.smooth(target, plan=…)` then `shading_diagnostic(path)` | modifier stack per object: flat layers / Weighted Normal / Bevel + Weighted Normal / Subdivision / Remesh+Subd (all `BPR_*`, non-destructive); **look at the MatCap diagnostic** before shading |
+| 2e | **Surface smoothing** | `bpr_mesh.smooth(target, plan=…)` → `fix_shading(r["audit"]["failing"])` → `shading_diagnostic(path)` | modifier stack per object (all `BPR_*`); CAD-triangulated meshes are dissolved (0.5°) before any Bevel and every Bevel is extent-guarded; then **measure, don't assume**: `shading_audit` finds flat faces bent by interpolated normals (> 8°) and exploding modifiers, `fix_shading` escalates only the failing objects (Weighted Normal → sharp borders → dissolve → Bevel; never Remesh); look at the MatCap diagnostic of anything still failing |
 | 3 | Identify front | `bpr_camera.orientation_sheet(path)` → look → `bpr_camera.set_front("+Y")` | **ASK** if ambiguous |
 | 4a | PCB | `bpr_pcb.classify()` → `bpr_mesh.repair()` → `bpr_normals.fix_normals()` → **4a′** → `bpr_mesh.smooth()` → `assign_materials()` → `fix_layer_stack()` → `add_solder()` → `organize()` → **4c** → **4d** | `add_solder()` makes smooth mounds with a Subdivision modifier (look at one joint in a macro preview); `references/pcb.md` |
 | 4a′ | **Merged parts** | `bpr_parts.find_merged()` → `preview(obj, path)` per candidate → `split_metal(obj, hint=…, finish=…)` / `split_all(exclude=[…])` | connectors exported as one mesh/one colour (pins, SMD feet, hold-down tabs, shells fused into the housing): split by shape into `<name>_METAL` (contacts, `finish`) and `<name>_TABS` (stamped sheet: hold-down tabs, side brackets, tin); run after repair + normals; the halves are re-audited for normals after the split; **look at the red/grey previews from both sides** (`preview(..., view=…)`: pins usually exit on one side), use the user's context ("H2 é pin header", "contatos estanhados") for `hint`/`finish`, **ASK** when a part is ambiguous; `references/pcb.md` |
 | 4b | Enclosure | `bpr_import.name_parts()` → `separate_coplanar()` → `bpr_materials.assign_from_source_names(objs, process=…)` → **4c** → **4d** | `references/materials.md`; **ASK** moulded vs printed, colours/finishes; show the part-name table and rename what the heuristics got wrong |
 | 4c | **Coplanar validation** | loop `r = bpr_zfight.resolve()` until `r["clean"]` or not `r["more"]`, then `bpr_zfight.scan()` | mandatory after any layer/coplanar fix: exact scan for visible overlaps that remain (silk corners, shared outline edges, pad vs pour, sub-bodies) + automatic stagger/shrink + targeted pass; **report the final scan**; survivors → `check_camera(at_mm)` + macro preview + manual fix; `references/pcb.md` |
-| 4d | **Shade Smooth pass** | `bpr_mesh.ensure_smooth()` | mandatory after 4c and again after any later geometry edit (`split_metal`, re-`add_solder`, imported parts): every mesh body gets smooth shading with sharp edges marked by angle (40°), Subdivision cages fully smooth, CAD parts a `BPR_WeightedNormal`; skips `STUDIO_*`/`CAM_*` and objects tagged `bpr_keep_flat`; report `smoothed`; curved walls, pins, cylinders and bends must show no facet bands in the next preview; `references/mesh.md` |
+| 4d | **Shade Smooth pass** | `bpr_mesh.ensure_smooth()` | mandatory after 4c and again after any later geometry edit (`split_metal`, re-`add_solder`, imported parts): every mesh body gets smooth shading with sharp edges by angle (40°), Subdivision cages fully smooth, CAD parts a `BPR_WeightedNormal`, then the same audit + fix loop as 2e (report `smoothed` and `shading.failing_after`); skips `STUDIO_*`/`CAM_*` and objects tagged `bpr_keep_flat`; `references/mesh.md` |
 | 5 | Camera | `bpr_camera.create("hero_34", aspect="4:5", projection="perspective")` | main scene's shot; perspective is the default (it is what real cameras do); **ASK**/offer `projection="orthographic"` for technical, spec-sheet or exploded-diagram output (`"iso"` shot = true isometric); `references/camera.md` |
-| 6 | Studio | `bpr_studio.build("soft_highkey")` | after the camera (lights are placed camera-relative; size-aware glare guard); `references/lighting.md` |
+| 6 | Studio | `bpr_studio.build("soft_highkey")` | after the camera (lights are placed camera-relative; size-aware glare guard); every rim gets an ortho and a perspective variant switched by drivers on `scene.camera.data.type` (the perspective one skips the solder-mask plates; `refine_persp_rim` gives parts that still clip their own orbited rim); "make it perspective/ortho" = change `cam.data.type` only; `references/lighting.md` |
 | 6b | **More shots** | `bpr_scene.new_shot(name, source=…)` | **every** additional view — preset, reference image, the user's current viewport, an existing camera, a screenshot — becomes its own scene `SHOT_<name>` with the full standard setup (shared product, own camera/rig/backdrop/world, preview render settings); never re-aim an existing shot; see *Shot scenes* below |
-| 7 | Look-dev loop | `bpr_render.exposure_check(path)` + `preview()` / `background(preview=True)` | per scene: look at the False Color image and the band shares (red/white on the product = glare, black/blue = crushed); tweak with `scale_lights(f, role)`, exposure, materials; `references/lighting.md` |
+| 7 | Look-dev loop | `bpr_render.exposure_check(path, scene=sc)` + `bpr_studio.veil_check(r["view"], scene=sc)` | per scene (any scene, not just the window one): bands are read from the False Color image Blender wrote, per region (product silhouette from a mask render, its left/centre/right thirds, background); red/white on the product = glare, black/blue = crushed; on glossy PCBs in perspective also compare `veil_check` before/after a lighting change (the veil stays lime/yellow); tweak with `scale_lights(f, role)`, exposure, materials; `references/lighting.md` |
 | 8 | Animation | `bpr_anim.*` | `references/animation.md` |
 | 9 | Final | **ASK first** → `bpr_render.render_shots(dir, confirmed=True)` / `background(out, confirmed=True)` | the final render **never starts on its own**: when the setup is done, summarise the scenes and ask whether to render now (all shots / some / not now). Without a yes, save the .blend and stop; `background()`/`render_shots()` refuse to run without `confirmed=True`; `references/render.md` |
 
@@ -124,10 +124,13 @@ screenshot of their viewport, "usa a posição atual da câmera" — create it w
 | an existing camera | `new_shot("cam2", source="camera", camera="CAM_hero_34")` |
 | a viewport *screenshot* only | `source="reference"` with the screenshot (no numbers in a picture), or ask the user to keep that view open and use `"view"` |
 
-The new scene links the product collections (one geometry, one set of materials and fixes),
-gets its own camera, light rig (`STUDIO_RIG_<name>`), backdrop and world, copies units,
-resolution and frame range, uses the source scene's studio preset unless told otherwise, and is
-set to preview quality. Then run `exposure_check()` in it. `bpr_scene.list_shots()` /
+The new scene links the product collections only (camera, rig, backdrop and parked-light
+collections of the source are recognised by `bpr_role` tag, name or content and left out), copies
+the source's view-layer states (an excluded back cover stays excluded), refuses an implausible
+product size before placing anything, and measures the source in its own depsgraph (the window
+scene does not matter). It gets its own camera, light rig (`STUDIO_RIG_<name>`), backdrop and
+world, copies units, resolution and frame range, uses the source scene's studio preset unless told otherwise, and is
+set to preview quality. Then run `exposure_check(path, scene=sc)` on it. `bpr_scene.list_shots()` /
 `activate(name)` list and switch scenes. Presets with `float` move the shared `PRODUCT_ROOT`.
 
 ### Choosing the look
@@ -173,6 +176,12 @@ Florence enclosures default to injection-moulded VDI 30; use FDM when asked.
 - **Bad tessellation** (CAD sliver triangles, split seams, degenerate faces) → streaks and pinched
   highlights under smooth shading. `bpr_mesh.repair` + `smooth` (Weighted Normal, Bevel modifier,
   Subdivision/Remesh where appropriate) — verify with the MatCap `shading_diagnostic`.
+- **Smooth shading on CAD triangulation** → dark gradients and streaks on flat faces (the
+  corner normals of a big face lean toward the slivers and fillet strips around it), and a Bevel
+  modifier whose arc miters solve sliver pairs can throw vertices ~1e15 m away (seen on Blender
+  5.2 for Windows; off-screen, so previews look fine while every bbox breaks). `smooth()`
+  dissolves first and guards the extent; `shading_audit`/`fix_shading` measure and repair per
+  object; `bpr_util` bounding boxes ignore non-finite or > 1 km corners.
 - **Flat-shaded bodies** (imports and every `separate`/split come in flat) → cylinders, pins, bends
   and fillets show bands of flat facets. `bpr_mesh.ensure_smooth()` (stage 4d) shades every body
   smooth with sharp edges by angle (40°: 12-segment curves at 30° blend, 45° chamfers and 90° edges
@@ -202,6 +211,13 @@ Florence enclosures default to injection-moulded VDI 30; use FDM when asked.
   centre, outside the reflection; lifting it if swinging is not enough) and reports it. High
   iso/top views of PCBs are the typical case: confirm with `exposure_check()` — red/white on
   the board in False Color means a reflection still hits the camera.
+- **A rim that is safe in ortho glares in perspective** → perspective rays fan out (±10° at
+  100 mm) and, near a frame corner, the glossy mask's mirror cone reaches the strip's edge: a
+  washed, desaturated veil that never turns red in False Color. The perspective rim variant
+  excludes the mask plates; `veil_check` measures it.
+- **Light linking with collection instances** → an instancer inside any receiver set overrides
+  per-object membership of what it instances; product-only lights use an EXCLUDE{backdrop} set,
+  never INCLUDE{instancer} (`bpr_studio.link_set`).
 - **Judging exposure by eye on a preview** → glare and crushed shadows hide in small PNGs.
   `bpr_render.exposure_check()` renders the False Color view (Color Management → View → False
   Color) and measures the bands per region; use it on every scene during look-dev, never for
@@ -232,6 +248,12 @@ Florence enclosures default to injection-moulded VDI 30; use FDM when asked.
 Report what you changed and show the preview. At the end, list the scenes and **ask whether to
 render now** — never start the final render without that answer. Keep the user's scene organised: everything the
 skill creates is prefixed (`STUDIO_`, `CAM_`, `PCB_`, `CMP_`, `SRC_`) and grouped in collections.
+
+## Tests
+
+`tests/run_tests.py` — synthetic regression tests (bevel guard, shading audit/fix, False Color
+bands vs pixels, product mask/region, new_shot copy, rim variants and instance light linking).
+Run `blender -b --factory-startup --python tests/run_tests.py` after changing a module.
 
 ## Reference files
 

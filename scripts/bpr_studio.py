@@ -15,8 +15,13 @@ Design rules (from product photography, see references/studio-lighting.md):
  * Power is computed so the irradiance at the product is preset-defined regardless of
    distance: P = E · d² (inverse square), with E in "W/m² at the subject" units tuned for AgX
    at exposure 0.
- * Rim/kicker strips are light-linked to the product only, so they sculpt edges without
-   painting stripes on the backdrop.
+ * Rim/kicker strips are light-linked to the product only (EXCLUDE{backdrop}, which also works
+   when the product is a collection instance), so they sculpt edges without painting stripes on
+   the backdrop.
+ * Every rim exists twice, for orthographic and for perspective cameras, switched by drivers on
+   scene.camera.data.type: perspective rays fan out, so a rim that is clear of the solder mask's
+   mirror direction in ortho can veil it in perspective (see the rim block below and
+   references/lighting.md).
 """
 import bpy
 import bmesh
@@ -250,7 +255,7 @@ def _ang(az1, el1, az2, el2):
 
 
 def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None, product_collection=None,
-          glare_guard=True, glare_cone=22.0, mirror=False):
+          glare_guard=True, glare_cone=22.0, mirror=False, camera_rims=True, rim_refine="auto"):
     """(Re)build the studio. floor: 'cyc' | 'glossy' | 'shadow_catcher' | 'none'.
 
     glare_guard: a light sitting in the camera's mirror direction about the product's flat top
@@ -262,11 +267,13 @@ def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None,
     with the camera and the rim/kicker boxes behind the product land in it. Disable for
     deliberate full-surface sheen.
     mirror: flip every light's azimuth (key on camera-left), e.g. to match a reference image.
+    camera_rims: give every rim light an orthographic and a perspective variant that switch
+    with the camera type (setup_rims); rim_refine "auto" also runs refine_persp_rim() when the
+    camera is perspective (one small preview render).
     """
     P = dict(PRESETS[preset])
     lights = P["lights"] if not isinstance(P["lights"], str) else PRESETS[P["lights"]]["lights"]
-    objs = U.resolve_objects(target) if target else [o for o in bpy.context.scene.objects
-                                                     if o.type == "MESH" and not o.name.startswith("STUDIO_")]
+    objs = U.resolve_objects(target) if target else U.product_objects()
     info = U.bbox_info(objs)
     L = max(info["max_dim"], 1e-3)
     c = info["center"]
@@ -311,22 +318,17 @@ def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None,
             cyc.is_shadow_catcher = True
             bpy.context.scene.render.film_transparent = True
 
-    # product group for light linking
-    pcoll = bpy.data.collections.get(product_collection) if product_collection else None
-    if pcoll is None:
-        pcoll = bpy.data.collections.get("BPR_PRODUCT_LINK") or bpy.data.collections.new("BPR_PRODUCT_LINK")
-        # a linking collection is a reference list, it need not be in the scene tree
-        for o in objs:
-            if o.name not in pcoll.objects:
-                pcoll.objects.link(o)
-
-    bname = U.scene_collection_name("BPR_BACKDROP_LINK")
-    bcoll = bpy.data.collections.get(bname) or bpy.data.collections.new(bname)
-    for o in list(bcoll.objects):
-        bcoll.objects.unlink(o)
+    # Light-linking sets. "product" lights (rim/kicker) must not paint the backdrop. They get an
+    # EXCLUDE set holding the backdrop, never an INCLUDE set holding the product: when the
+    # product is a collection instance, an instancer inside any receiver set overrides the
+    # per-object membership of everything it instances, so an INCLUDE{instancer} light hits
+    # the whole instance and a mask-excluding or metal-only rim silently does nothing.
     cyc_ob = cyc
-    if cyc_ob:
-        bcoll.objects.link(cyc_ob)
+    if product_collection and bpy.data.collections.get(product_collection):
+        pcoll = bpy.data.collections[product_collection]          # explicit INCLUDE set from the caller
+    else:
+        pcoll = link_set(U.scene_collection_name("PL_PRODUCT"), [cyc_ob] if cyc_ob else [], "EXCLUDE")
+    bcoll = link_set(U.scene_collection_name("BPR_BACKDROP_LINK"), [cyc_ob] if cyc_ob else [], "INCLUDE")
     back = U.spherical(Vector(), 1.0, cam_az + 180, 0).normalized()
     made, guarded = [], []
     cam_el = 20.0
@@ -369,7 +371,8 @@ def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None,
         U.look_at(ob, aim)
         ob["bpr_role"] = role
         if linked and hasattr(ob, "light_linking"):
-            ob.light_linking.receiver_collection = pcoll if linked == "product" else bcoll
+            target_set = pcoll if linked == "product" else bcoll
+            ob.light_linking.receiver_collection = target_set if len(target_set.objects) else None
         made.append(name)
 
     sun = P.get("sun")
@@ -400,9 +403,341 @@ def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None,
             root.location.z = P["float"] * L
             tx, ty, tz = (math.radians(a) for a in P["tilt"])
             root.rotation_euler = (tx, ty, tz)
+    rims = None
+    if camera_rims:
+        rims = setup_rims(objs=objs, backdrop=cyc_ob)
+        if rim_refine == "auto" and cam is not None and cam.data.type == "PERSP" and rims["rims"]:
+            try:
+                rims["refine"] = refine_persp_rim()
+            except Exception as e:
+                rims["refine"] = {"error": str(e)[:200]}
     return U.report(preset=preset, L_mm=L * 1000, lights=made, background=list(bgc[:3]),
                     parked_old_lights=[o.name for o in old], glare_guard_moved=guarded,
-                    camera_azimuth=cam_az, doc=P["doc"])
+                    camera_azimuth=cam_az, rims=rims, doc=P["doc"])
+
+
+
+
+# ------------------------------------------------------------------ camera-aware rim lighting
+#
+# Why two rims. A rim behind the product is placed outside the specular mirror direction of the
+# product's flat glossy faces (glare guard). With an ORTHOGRAPHIC camera all view rays are
+# parallel, so that mirror direction is one direction for the whole board and the guard is
+# exact. A PERSPECTIVE camera fans its rays out by +-atan(sensor/2/lens) (about +-10° at 100 mm),
+# and a long strip light adds its own angular extent: near a frame corner the mirror cone of the
+# glossy solder mask reaches the strip's edge and the mask shows a washed, desaturated veil. The
+# veil stays in the lime/yellow False Color bands, so a red/white count misses it (veil_check
+# measures it).
+# The fix keeps the ortho rim as is and adds perspective variants that switch with the camera:
+#   <SHOT>_RIM_ortho      the original rim; receivers = product (EXCLUDE{backdrop})
+#   <SHOT>_RIM_persp      same pose (metals such as module shields keep the rim look);
+#                         receivers = product minus solder-mask plates minus parts that still clip
+#   <SHOT>_RIM_persp_alt  only if refine finds clipping parts: orbited about world Z through the
+#                         product centre by twice the smallest angle that clears them; receivers =
+#                         those parts only
+# Each has drivers on hide_render and hide_viewport reading scene.camera.data.type (enum as int:
+# PERSP 0, ORTHO 1, PANO 2), so swapping the projection — or the active camera — switches rims;
+# custom props bpr_role="rim", bpr_camera="ORTHO"/"PERSP" identify them.
+
+CAM_TYPE_INT = {"PERSP": 0, "ORTHO": 1, "PANO": 2}
+
+
+def link_set(name, objects, state="INCLUDE"):
+    """A light-linking receiver collection with exactly `objects`, each with link `state`
+    ("INCLUDE" or "EXCLUDE"). Linking collections are reference lists, not in the scene tree."""
+    coll = bpy.data.collections.get(name) or bpy.data.collections.new(name)
+    for o in list(coll.objects):
+        coll.objects.unlink(o)
+    for o in objects:
+        if o is not None and o.name not in coll.objects:
+            coll.objects.link(o)
+    for co in coll.collection_objects:
+        co.light_linking.link_state = state
+    coll["bpr_role"] = "setup"
+    return coll
+
+
+def _add_set_members(coll, objects, state):
+    for o in objects:
+        if o.name not in coll.objects:
+            coll.objects.link(o)
+    for co in coll.collection_objects:
+        if co.object.name in {o.name for o in objects}:
+            co.light_linking.link_state = state
+
+
+def _camera_driver(ob, expression, scene):
+    for prop in ("hide_render", "hide_viewport"):
+        ob.driver_remove(prop)
+        d = ob.driver_add(prop).driver
+        d.type = "SCRIPTED"
+        v = d.variables.new()
+        v.name, v.type = "t", "SINGLE_PROP"
+        v.targets[0].id_type = "SCENE"
+        v.targets[0].id = scene
+        v.targets[0].data_path = "camera.data.type"
+        d.expression = expression
+
+
+def _shot(scene):
+    return scene.get("bpr_shot") or scene.name
+
+
+def _members(objs):
+    """Product objects with collection instances expanded to the objects they instance."""
+    return [o for o, _ in U._geometry_items(objs)]
+
+
+def _mask_plates(objs):
+    return [o for o in _members(objs) if o.get("bpr_class") == "MASK" or o.name.upper().startswith(("MASK_", "PCB_MASK"))]
+
+
+def setup_rims(scene=None, objs=None, backdrop=None):
+    """Turn every rim light of the scene's rig into ortho/persp variants (see the block comment
+    above). Idempotent: rims already tagged with bpr_camera are rebuilt from the ortho one."""
+    sc = scene or bpy.context.scene
+    coll = bpy.data.collections.get(rig_name(sc))
+    if coll is None:
+        return {"rims": []}
+    objs = objs if objs is not None else U.product_objects(sc)
+    shot = _shot(sc)
+    for o in list(coll.objects):                      # drop old persp variants
+        if o.get("bpr_role") == "rim" and o.get("bpr_camera") == "PERSP":
+            bpy.data.objects.remove(o, do_unlink=True)
+    rims = [o for o in coll.objects if o.type == "LIGHT" and o.get("bpr_role") == "rim"]
+    backdrop = backdrop or next((o for o in coll.objects if o.name.startswith("STUDIO_cyc")), None)
+    plates = _mask_plates(objs)
+    out = []
+    for rim in rims:
+        base = rim.get("bpr_rim_base") or ("RIM" if len(rims) == 1 else rim.name.split(".")[0])
+        rim["bpr_rim_base"] = base
+        rim.name = f"{shot}_{base}_ortho"
+        rim["bpr_camera"] = "ORTHO"
+        prod_set = link_set(f"PL_RIM_ortho_{shot}_{base}", [backdrop] if backdrop else [], "EXCLUDE")
+        rim.light_linking.receiver_collection = prod_set if len(prod_set.objects) else None
+        _camera_driver(rim, "t != 1", sc)
+        pr = rim.copy()
+        pr.data = rim.data.copy()
+        pr.animation_data_clear()
+        for c in rim.users_collection:
+            c.objects.link(pr)
+        pr.name = f"{shot}_{base}_persp"
+        pr["bpr_camera"] = "PERSP"
+        pset = link_set(f"PL_RIM_persp_{shot}" + ("" if base == "RIM" else f"_{base}"),
+                        ([backdrop] if backdrop else []) + plates, "EXCLUDE")
+        pr.light_linking.receiver_collection = pset if len(pset.objects) else None
+        _camera_driver(pr, "t == 1", sc)
+        out.append({"ortho": rim.name, "persp": pr.name, "persp_excludes": [o.name for o in pset.objects]})
+    U.refresh()
+    return {"rims": out, "mask_plates": [o.name for o in plates]}
+
+
+def refresh_rim_drivers(scene=None):
+    """Re-evaluate the rim drivers now. Changing cam.data.type updates them at once; assigning
+    another scene.camera leaves the old dependency in the viewport depsgraph until the drivers
+    are touched (a final render builds its own depsgraph and is always right). Call this after
+    swapping the active camera."""
+    sc = scene or bpy.context.scene
+    coll = bpy.data.collections.get(rig_name(sc))
+    for o in (coll.objects if coll else []):
+        if o.get("bpr_role") == "rim" and o.animation_data:
+            for fc in o.animation_data.drivers:
+                fc.driver.expression = fc.driver.expression      # tags relations for rebuild
+    sc.frame_set(sc.frame_current)
+    U.depsgraph_for(sc)
+
+
+def rim_status(scene=None):
+    """Rim lights of the scene with their camera tag and whether they are hidden now.
+
+    Refreshes the drivers first (refresh_rim_drivers), so a swapped camera is reflected."""
+    sc = scene or bpy.context.scene
+    coll = bpy.data.collections.get(rig_name(sc))
+    refresh_rim_drivers(sc)
+    return [{"name": o.name, "camera": o.get("bpr_camera"), "hide_render": o.hide_render,
+             "hide_viewport": o.hide_viewport}
+            for o in (coll.objects if coll else []) if o.get("bpr_role") == "rim"]
+
+
+def _pixel_rays(sc, cam, pix, w, h):
+    """World-space (origin, direction) per pixel centre (x right, y down)."""
+    fr = cam.data.view_frame(scene=sc)            # top-right, bottom-right, bottom-left, top-left
+    tr, br, bl, tl = fr[0], fr[1], fr[2], fr[3]
+    mw = cam.matrix_world
+    o_cam = mw.translation.copy()
+    fwd = (mw.to_3x3() @ Vector((0, 0, -1))).normalized()
+    rays = []
+    for x, y in pix:
+        u = (x + 0.5) / w
+        v = 1.0 - (y + 0.5) / h
+        p = mw @ (bl + (br - bl) * u + (tl - bl) * v)
+        if cam.data.type == "ORTHO":
+            rays.append((p, fwd))
+        else:
+            rays.append((o_cam, (p - o_cam).normalized()))
+    return rays
+
+
+def _hits_light(hit, refl, light, margin_deg):
+    to_l = light.matrix_world.translation - hit
+    dist = to_l.length
+    if dist == 0:
+        return False
+    half = 0.5 * max(light.data.size, getattr(light.data, "size_y", light.data.size))
+    radius = math.degrees(math.atan(half / dist))
+    return math.degrees(refl.angle(to_l, math.pi)) < radius + margin_deg
+
+
+def refine_persp_rim(scene=None, path=None, max_samples=600, min_hits=3, margin_deg=8.0,
+                     scale=25, samples=16):
+    """Find the parts that still clip under the perspective rim and give them their own rim.
+
+    Renders a PERSP False Color preview (bpr_render.exposure_check), ray-casts from the camera
+    through a sample of the red/white product pixels, reflects each view ray about the surface
+    normal and keeps the hits whose reflection lands on a <SHOT>_*_persp light (within its
+    angular radius + `margin_deg`). Parts with at least `min_hits` such hits are removed from
+    the persp rim and lit by <SHOT>_*_persp_alt, orbited about world Z through the product centre
+    by twice the smallest angle (5° steps) at which none of those reflections reaches it.
+    Returns the parts, the orbit angle and the before/after red+white share of the product."""
+    import numpy as np
+    import tempfile, os
+    import bpr_render as R
+    sc = scene or bpy.context.scene
+    cam = sc.camera
+    if cam is None or cam.data.type != "PERSP":
+        return {"skipped": "camera is not perspective"}
+    shot = _shot(sc)
+    coll = bpy.data.collections.get(rig_name(sc))
+    persp = [o for o in coll.objects if o.get("bpr_role") == "rim" and o.get("bpr_camera") == "PERSP"
+             and not o.get("bpr_rim_alt")]
+    if not persp:
+        return {"skipped": "no persp rim (run setup_rims)"}
+    path = path or os.path.join(tempfile.gettempdir(), f"_bpr_rim_{shot}.png")
+    rep0 = R.exposure_check(path, scale=scale, samples=samples, scene=sc)
+    labels = R.classify_false_color(path)
+    h, w = labels.shape
+    mask = R.product_mask(sc, w, h)
+    hot = mask & (labels >= R.BAND_NAMES.index("red"))
+    ys, xs = np.nonzero(hot)
+    out = {"red_white_before": round(rep0["product"]["red"] + rep0["product"]["white"], 4)}
+    if len(xs) == 0:
+        out.update(parts=[], note="no red/white product pixels")
+        return out
+    sel = np.random.default_rng(0).choice(len(xs), min(max_samples, len(xs)), replace=False)
+    dg = U.depsgraph_for(sc)
+    hits = {}
+    for (orig, d) in _pixel_rays(sc, cam, zip(xs[sel], ys[sel]), w, h):
+        ok, loc, nrm, _i, ob, _m = sc.ray_cast(dg, orig, d)
+        if not ok or ob is None:
+            continue
+        n = nrm.normalized()
+        if n.dot(d) > 0:
+            n = -n
+        refl = d - 2.0 * d.dot(n) * n
+        for L in persp:
+            if _hits_light(loc, refl, L, margin_deg):
+                hits.setdefault(ob.original.name, []).append((loc.copy(), refl.copy(), L.name))
+                break
+    parts = [n for n, v in hits.items() if len(v) >= max(min_hits, int(0.02 * len(sel)))]
+    out["hits"] = {k: len(v) for k, v in sorted(hits.items(), key=lambda kv: -len(kv[1]))[:10]}
+    if not parts:
+        out.update(parts=[], note="red/white pixels are not caused by the persp rim")
+        return out
+    centre = U.bbox_info(U.product_objects(sc), sc)["center"]
+    alts = []
+    for L in persp:
+        mine = [(loc, refl) for p in parts for (loc, refl, ln) in hits[p] if ln == L.name]
+        if not mine:
+            continue
+        base = L.get("bpr_rim_base", "RIM")
+        best = None
+        for step in range(1, 19):
+            for sign in (1, -1):
+                ang = math.radians(5 * step * sign)
+                R_ = Matrix.Translation(centre) @ Matrix.Rotation(ang, 4, "Z") @ Matrix.Translation(-centre)
+                ghost = L.matrix_world.copy()
+                ghost = R_ @ ghost
+                class _G:                       # light stand-in for _hits_light
+                    matrix_world = ghost
+                    data = L.data
+                if not any(_hits_light(loc, refl, _G, margin_deg) for loc, refl in mine):
+                    best = 5 * step * sign
+                    break
+            if best is not None:
+                break
+        if best is None:
+            best = 90
+        final = max(-120, min(120, 2 * best))
+        pset_name = f"PL_RIM_persp_{shot}" + ("" if base == "RIM" else f"_{base}")
+        pset = bpy.data.collections[pset_name]
+        part_objs = [bpy.data.objects[p] for p in parts]
+        _add_set_members(pset, part_objs, "EXCLUDE")
+        L.light_linking.receiver_collection = pset
+        alt = L.copy()
+        alt.data = L.data.copy()
+        alt.animation_data_clear()
+        for c in L.users_collection:
+            c.objects.link(alt)
+        alt.name = f"{shot}_{base}_persp_alt"
+        alt["bpr_rim_alt"] = True
+        alt.matrix_world = (Matrix.Translation(centre) @ Matrix.Rotation(math.radians(final), 4, "Z")
+                            @ Matrix.Translation(-centre)) @ L.matrix_world
+        aset = link_set(f"PL_RIM_persp_alt_{shot}" + ("" if base == "RIM" else f"_{base}"), part_objs, "INCLUDE")
+        alt.light_linking.receiver_collection = aset
+        _camera_driver(alt, "t == 1", sc)
+        alts.append({"light": alt.name, "orbit_deg": final, "clear_deg": best, "parts": parts})
+    U.refresh()
+    rep1 = R.exposure_check(path, scale=scale, samples=samples, scene=sc)
+    out.update(parts=parts, alt=alts,
+               red_white_after=round(rep1["product"]["red"] + rep1["product"]["white"], 4),
+               veil=veil_check(rep1["view"], scene=sc))
+    return out
+
+
+def veil_check(view_png, scene=None, mask=None, lum_ratio_max=1.10, sat_diff_max=0.03):
+    """Measure the glossy-mask veil a perspective rim leaves near one side of the frame.
+
+    Takes the normal-view preview (bpr_render.exposure_check writes it as <path>_view.png),
+    selects solder-mask pixels (G > 1.25 R and G > 1.25 B, inside the product mask when given or
+    computable), splits them by the board's horizontal extent into left/centre/right thirds and
+    compares mean luminance and mean saturation ((max-min)/max) of the outer thirds.
+    Pass: brighter side / darker side <= `lum_ratio_max` and saturation within `sat_diff_max`.
+    Reference: a perspective shot with the veil read 1.33 and 0.51 vs 0.66; fixed 1.02, 0.67 vs 0.66.
+    A board that is not green needs another pixel selection (pass `mask`)."""
+    import numpy as np
+    import bpr_render as R
+    rgb = R._load_rgb8(view_png).astype(np.float64) / 255.0
+    h, w, _ = rgb.shape
+    if mask is None and scene is not None:
+        try:
+            mask = R.product_mask(scene, w, h)
+        except Exception:
+            mask = None
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    sel = (g > 1.25 * r) & (g > 1.25 * b)
+    if mask is not None:
+        sel &= mask
+    if sel.sum() < 50:
+        return {"skipped": "fewer than 50 solder-mask pixels"}
+    ys, xs = np.nonzero(sel)
+    x0, x1 = xs.min(), xs.max() + 1
+    lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    mx = rgb.max(-1)
+    sat = np.where(mx > 0, (mx - rgb.min(-1)) / np.maximum(mx, 1e-6), 0)
+    cols = np.arange(w)[None, :]
+    def stats(a, bnd):
+        m = sel & (cols >= a) & (cols < bnd)
+        return float(lum[m].mean()), float(sat[m].mean()), int(m.sum())
+    third = (x1 - x0) / 3.0
+    L_ = stats(x0, x0 + third)
+    R_ = stats(x1 - third, x1)
+    ratio = max(L_[0], R_[0]) / max(min(L_[0], R_[0]), 1e-6)
+    sdiff = abs(L_[1] - R_[1])
+    return {"left": {"lum": round(L_[0], 3), "sat": round(L_[1], 3), "px": L_[2]},
+            "right": {"lum": round(R_[0], 3), "sat": round(R_[1], 3), "px": R_[2]},
+            "lum_ratio": round(ratio, 3), "sat_diff": round(sdiff, 3),
+            "brighter_side": "right" if R_[0] > L_[0] else "left",
+            "pass": ratio <= lum_ratio_max and sdiff <= sat_diff_max}
 
 
 def scale_lights(factor=1.0, role=None):

@@ -11,34 +11,136 @@ from mathutils import Vector, Matrix
 
 # ---------------------------------------------------------------- bounding boxes
 
-def world_bbox(objects):
-    """Return (min Vector, max Vector) of the evaluated world-space bounds of mesh-like objects."""
-    mn = Vector((1e18, 1e18, 1e18))
-    mx = Vector((-1e18, -1e18, -1e18))
-    found = False
-    import numpy as np
+SETUP_PREFIXES = ("STUDIO_", "CAMERAS", "CAM_", "RIG_", "STUDIO_RIG", "OLD_LIGHTS", "BPR_DIAG",
+                  "PL_RIM", "LIGHTS")
+SETUP_ROLES = ("camera", "rig", "backdrop", "lights", "setup")
+
+
+def is_setup_collection(c):
+    """True for collections that hold a shot's camera, light rig, backdrop or parked lights
+    (by bpr_role tag or by name), never product geometry."""
+    if c.get("bpr_role") in SETUP_ROLES or c.name.startswith(SETUP_PREFIXES):
+        return True
+    objs = list(c.all_objects)
+    return bool(objs) and all(o.type in ("CAMERA", "LIGHT") or o.name.startswith(("STUDIO_", "CAM_"))
+                              for o in objs)
+
+
+def _layer_states(scene):
+    """{collection name: LayerCollection} for the scene's first view layer."""
+    out = {}
+    def walk(lc):
+        out[lc.collection.name] = lc
+        for ch in lc.children:
+            walk(ch)
+    vl = scene.view_layers[0]
+    if vl.layer_collection is None:      # a scene created in this call has no layer tree yet
+        depsgraph_for(scene)
+    if vl.layer_collection is not None:
+        walk(vl.layer_collection)
+    return out
+
+
+def product_objects(scene=None, include_instances=True):
+    """The product of a scene: mesh objects (and collection-instance empties) that render,
+    outside camera/rig/backdrop collections and outside collections excluded in the view layer.
+
+    One resolver for camera framing, light placement, exposure masks and new shots: a backdrop
+    cyc or a stray camera from another shot's rig inside the "product" makes its bounding box
+    metres wide and every placement derived from it absurd."""
+    scene = scene or bpy.context.scene
+    states = _layer_states(scene)
+    out, seen = [], set()
+    def walk(coll):
+        lc = states.get(coll.name)
+        if lc is not None and lc.exclude:
+            return
+        if coll is not scene.collection and is_setup_collection(coll):
+            return
+        for o in coll.objects:
+            if o.name in seen or o.hide_render or o.name.startswith(("STUDIO_", "CAM_", "BPR_DIAG")) \
+                    or o.get("bpr_role") in SETUP_ROLES:
+                continue
+            if o.type == "MESH" or (include_instances and o.type == "EMPTY" and o.instance_type == "COLLECTION"
+                                    and o.instance_collection is not None):
+                seen.add(o.name)
+                out.append(o)
+        for ch in coll.children:
+            walk(ch)
+    walk(scene.collection)
+    return out
+
+
+def _geometry_items(objects):
+    """(object, world matrix) pairs; collection instances expanded to their meshes."""
+    from mathutils import Matrix
+    items = []
+    def add(o, m, depth=0):
+        if o.type == "EMPTY" and o.instance_type == "COLLECTION" and o.instance_collection and depth < 4:
+            ic = o.instance_collection
+            base = m @ Matrix.Translation(-ic.instance_offset)
+            for c in ic.all_objects:
+                if c.parent is None or c.parent.name not in ic.all_objects:
+                    add_tree(c, base, depth + 1)
+        elif o.type in {"MESH", "CURVE", "SURFACE", "FONT", "META"}:
+            items.append((o, m))
+    def add_tree(c, base, depth):
+        add(c, base @ c.matrix_world, depth)
+        for ch in c.children_recursive:
+            add(ch, base @ ch.matrix_world, depth)
     for o in objects:
-        if o.type not in {"MESH", "CURVE", "SURFACE", "FONT", "META"}:
+        add(o, o.matrix_world)
+    return items
+
+
+def world_bbox(objects, scene=None):
+    """(min Vector, max Vector) of the EVALUATED world-space bounds of mesh-like objects
+    (modifiers included, collection instances expanded) in `scene` (default: context scene).
+    Corners that are not finite or lie farther than 1 km are ignored and reported through
+    world_bbox.rejected (an exploded modifier must not become the product size)."""
+    import numpy as np
+    dg = depsgraph_for(scene)
+    pts, rejected = [], []
+    for o, mw in _geometry_items(objects):
+        try:
+            ev = o.evaluated_get(dg)
+        except Exception:
+            ev = o
+        m = np.array(mw)
+        if o.type == "MESH" and not o.modifiers and len(o.data.vertices) < 2_000_000:
+            bb = mesh_coords(o.data)     # exact for rotated parts, never stale
+        else:
+            bb = np.array([c[:] for c in ev.bound_box])
+        w = bb @ m[:3, :3].T + m[:3, 3]
+        if len(w) == 0:
             continue
-        mw = o.matrix_world
-        if o.type == "MESH" and len(o.data.vertices) and not o.modifiers:
-            # exact and never stale: transform the vertex array
-            co = mesh_coords(o.data)
-            m = np.array(mw)
-            w = co @ m[:3, :3].T + m[:3, 3]
-            a, b = w.min(axis=0), w.max(axis=0)
-            mn.x, mn.y, mn.z = min(mn.x, a[0]), min(mn.y, a[1]), min(mn.z, a[2])
-            mx.x, mx.y, mx.z = max(mx.x, b[0]), max(mx.y, b[1]), max(mx.z, b[2])
-            found = True
+        if not np.isfinite(w).all() or np.abs(w).max() > 1000.0:
+            rejected.append(o.name)
             continue
-        for c in o.bound_box:
-            w = mw @ Vector(c)
-            mn.x, mn.y, mn.z = min(mn.x, w.x), min(mn.y, w.y), min(mn.z, w.z)
-            mx.x, mx.y, mx.z = max(mx.x, w.x), max(mx.y, w.y), max(mx.z, w.z)
-            found = True
-    if not found:
+        pts.append(w)
+    world_bbox.rejected = rejected
+    if not pts:
         return Vector(), Vector()
-    return mn, mx
+    a = np.concatenate(pts)
+    return Vector(a.min(0)), Vector(a.max(0))
+
+
+world_bbox.rejected = []
+
+
+def world_corners(objects, scene=None):
+    """Evaluated world-space bounding-box corners (8 per mesh, instances expanded), as
+    mathutils Vectors; non-finite or > 1 km corners dropped. For camera framing."""
+    import numpy as np
+    dg = depsgraph_for(scene)
+    out = []
+    for o, mw in _geometry_items(objects):
+        ev = o.evaluated_get(dg)
+        for c in ev.bound_box:
+            w = mw @ Vector(c)
+            if all(math.isfinite(x) and abs(x) < 1000.0 for x in w):
+                out.append(w)
+    return out
 
 
 def refresh():
@@ -48,6 +150,65 @@ def refresh():
     .parent returns the old value. Call this after any batch of transform edits.
     """
     bpy.context.view_layer.update()
+
+
+def scene_of(obj, prefer=None):
+    """A scene whose view layer contains `obj` (the preferred/window scene first).
+
+    Modifier results, evaluated bounding boxes and matrix_world only exist for objects that are
+    in the depsgraph being evaluated; an object that lives only in another scene is returned
+    unevaluated (stale bound_box, no modifiers). Collections shared between scenes make the
+    object part of several; any of them gives the same geometry."""
+    prefer = prefer or bpy.context.scene
+    cands = [prefer] + [s for s in bpy.data.scenes if s != prefer]
+    for sc in cands:
+        if obj.name in sc.objects:
+            return sc
+    return None
+
+
+def depsgraph_for(scene=None):
+    """The evaluated depsgraph of `scene`'s first view layer, up to date.
+
+    bpy.context.evaluated_depsgraph_get() always evaluates the WINDOW scene; checking another
+    scene (exposure_check per shot, new_shot from a source scene) must use that scene's own
+    depsgraph or bounding boxes and modifier results come from the wrong scene."""
+    scene = scene or bpy.context.scene
+    if scene == bpy.context.scene:
+        dg = bpy.context.evaluated_depsgraph_get()
+    else:
+        # a non-window scene has no depsgraph until one is requested in its own context
+        # (view_layer.depsgraph is None); temp_override creates and evaluates it
+        with bpy.context.temp_override(scene=scene, view_layer=scene.view_layers[0]):
+            dg = bpy.context.evaluated_depsgraph_get()
+    dg.update()
+    return dg
+
+
+def evaluated_world_bounds(objects, scene=None):
+    """World-space (min, max) of the EVALUATED geometry of `objects` in `scene` (modifiers,
+    instancing and current transforms included), as numpy arrays; (None, None) if empty.
+    Collection instances are expanded through the depsgraph's object instances."""
+    import numpy as np
+    from mathutils import Vector
+    dg = depsgraph_for(scene)
+    want = {o.name for o in objects}
+    mins, maxs = [], []
+    for inst in dg.object_instances:
+        ob = inst.instance_object if inst.is_instance else inst.object
+        src = (inst.parent.original.name if inst.is_instance and inst.parent else None)
+        if ob.original.name not in want and src not in want:
+            continue
+        if ob.type not in ("MESH", "CURVE", "FONT", "SURFACE", "META"):
+            continue
+        mw = inst.matrix_world
+        bb = np.array([(mw @ Vector(c))[:] for c in ob.bound_box])
+        if not np.isfinite(bb).all():
+            continue
+        mins.append(bb.min(0)); maxs.append(bb.max(0))
+    if not mins:
+        return None, None
+    return np.min(mins, 0), np.max(maxs, 0)
 
 
 def mesh_coords(mesh):
@@ -66,19 +227,34 @@ def mesh_bounds(mesh):
     return Vector(co.min(axis=0)), Vector(co.max(axis=0))
 
 
-def bbox_info(objects):
+def bbox_info(objects, scene=None):
     # Empties (groups) have no geometry: measure their mesh descendants instead
     expanded = []
     for o in objects:
-        if o.type == "EMPTY":
+        if o.type == "EMPTY" and o.instance_type != "COLLECTION":
             expanded += [c for c in o.children_recursive if c.type == "MESH"]
         else:
             expanded.append(o)
     objects = expanded
-    mn, mx = world_bbox(objects)
+    mn, mx = world_bbox(objects, scene)
     size = mx - mn
     return {"min": mn, "max": mx, "center": (mn + mx) * 0.5, "size": size,
-            "max_dim": max(size), "diag": size.length}
+            "max_dim": max(size), "diag": size.length, "rejected": list(world_bbox.rejected)}
+
+
+def check_product_size(info, reference_max_dim=None, limit_m=3.0, ratio=10.0):
+    """Raise if a product bounding box is implausible: larger than `limit_m`, or more than
+    `ratio` x a known reference size (e.g. the same product measured in the source scene).
+    Camera distance, light sizes and backdrop scale all derive from this number."""
+    md = float(info["max_dim"])
+    if not md or md != md:
+        raise RuntimeError("product bounding box is empty: no renderable product objects found")
+    if md > limit_m or (reference_max_dim and md > ratio * reference_max_dim):
+        raise RuntimeError(
+            f"implausible product size {md:.3g} m (reference {reference_max_dim}): a camera, light, "
+            f"backdrop or exploded modifier is inside the product set — check product_objects() "
+            f"and the collections linked into this scene")
+    return md
 
 
 def resolve_objects(target=None):

@@ -4,6 +4,8 @@
     rep = ME.analyze("ENCLOSURE")                 # read-only: per-object problems + suggested plan
     ME.repair("ENCLOSURE")                        # weld split seams, drop degenerate/loose geometry
     ME.smooth("ENCLOSURE", plan=rep["plan"])      # modifiers chosen per object (or method="…")
+    ME.fix_shading(ME.shading_audit("ENCLOSURE")["failing"])   # measure, repair only what fails
+    ME.ensure_smooth()                            # final pass after split/solder (includes the audit)
     ME.shading_diagnostic(r"C:/.../diag.png")     # shiny Workbench render that exposes artefacts
 
 Why: shading is computed from the surface normal, which comes from the mesh. CAD/EDA
@@ -203,18 +205,110 @@ def _flat(me):
             p.use_smooth = False
 
 
+def _kind(me):
+    nf = len(me.polygons)
+    if nf == 0:
+        return "empty"
+    sizes = np.empty(nf, dtype=np.int64)
+    me.polygons.foreach_get("loop_total", sizes)
+    if (sizes == 4).mean() > 0.8:
+        return "quad_subd"
+    return "cad_triangulated" if (sizes == 3).mean() > 0.6 else "mixed"
+
+
+def _dissolve(me, angle_deg=0.5):
+    """Limited dissolve on the mesh data (coplanar triangles -> n-gons; shape unchanged)."""
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(angle_deg), verts=bm.verts[:],
+                             edges=bm.edges[:], delimit={"NORMAL"})
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+
+
+def _add_bevel(o, bevel_mm, segments, angle_deg, miter):
+    bv = o.modifiers.new("BPR_Bevel", "BEVEL")
+    bv.width = bevel_mm / 1000.0
+    bv.segments = segments
+    bv.limit_method = "ANGLE"
+    bv.angle_limit = math.radians(angle_deg)
+    bv.harden_normals = True
+    bv.use_clamp_overlap = True
+    bv.miter_outer = miter
+    # keep the Bevel ahead of Weighted Normal (WN must see the final faces)
+    while o.modifiers.find("BPR_Bevel") > 0 and o.modifiers[o.modifiers.find("BPR_Bevel") - 1].type == "WEIGHTED_NORMAL":
+        o.modifiers.move(o.modifiers.find("BPR_Bevel"), o.modifiers.find("BPR_Bevel") - 1)
+    return bv
+
+
+def _add_weighted(o, weight=50):
+    wn = next((m for m in o.modifiers if m.type == "WEIGHTED_NORMAL"), None)
+    if wn is None:
+        wn = o.modifiers.new("BPR_WeightedNormal", "WEIGHTED_NORMAL")
+    wn.mode, wn.keep_sharp, wn.weight = "FACE_AREA", True, weight
+    return wn
+
+
+def evaluated_extent_ratio(o, scene=None):
+    """Largest evaluated dimension / largest base-mesh dimension (1.0 = modifiers keep the
+    size; inf = non-finite vertices). Evaluated in a scene that contains the object."""
+    sc = scene or U.scene_of(o)
+    base = U.mesh_coords(o.data)
+    if sc is None or len(base) == 0:
+        return 1.0
+    dg = U.depsgraph_for(sc)
+    ev = o.evaluated_get(dg)
+    me = ev.to_mesh()
+    try:
+        co = U.mesh_coords(me)
+    finally:
+        ev.to_mesh_clear()
+    if len(co) == 0:
+        return 1.0
+    if not np.isfinite(co).all():
+        return float("inf")
+    b = float(np.ptp(base, 0).max()) or 1e-9
+    return float(np.ptp(co, 0).max()) / b
+
+
+def _guard_extent(o, limit=1.5):
+    """Bevel sanity check: a bevel never makes a part larger than a fraction of its width.
+    Returns a dict when it had to intervene, else None."""
+    r = evaluated_extent_ratio(o)
+    if r <= limit:
+        return None
+    bv = o.modifiers.get("BPR_Bevel")
+    if bv is None:
+        return {"object": o.name, "ratio": r, "action": "no BPR_Bevel to remove: check other modifiers"}
+    if getattr(bv, "miter_outer", "MITER_SHARP") != "MITER_SHARP":
+        bv.miter_outer = "MITER_SHARP"
+        if evaluated_extent_ratio(o) <= limit:
+            return {"object": o.name, "ratio": r, "action": "bevel arc miter -> sharp miter"}
+    o.modifiers.remove(bv)
+    _add_weighted(o)
+    return {"object": o.name, "ratio": r, "action": "bevel removed, weighted normals only"}
+
+
 def smooth(target=None, method="auto", plan=None, angle_deg=40.0, bevel_mm=0.4, bevel_segments=3,
-           voxel_mm=0.4, subd_levels=1, render_levels=2):
+           voxel_mm=0.4, subd_levels=1, render_levels=2, dissolve_triangulated=True, audit=True):
     """Apply a smoothing stack per object. Non-destructive: everything is a modifier named BPR_*
     (re-running replaces them; delete them to undo). method: 'auto' (use plan or analyze()),
     'smooth_angle', 'weighted', 'bevel_weighted', 'subsurf', 'remesh_subd', 'flat_layer'
     (faceted on purpose), 'none'. Every method except 'flat_layer'/'none' shades smooth with
     sharp edges above `angle_deg`, so curved CAD surfaces lose their facets while real edges
-    stay crisp."""
+    stay crisp.
+
+    bevel_weighted on a CAD-triangulated mesh first dissolves coplanar triangles (0.5°,
+    `dissolve_triangulated`), then every object with a Bevel is checked: if the evaluated
+    extent exceeds 1.5x the base mesh, the arc miter is swapped for a sharp miter, and if that
+    still explodes the Bevel is removed (Weighted Normal only); `guarded` reports it.
+    With `audit`, shading_audit() runs on the result and the report carries its verdict;
+    run fix_shading() on the objects it lists."""
     objs = [o for o in U.resolve_objects(target) if o.type == "MESH" and not o.name.startswith("STUDIO_")]
     if method == "auto" and plan is None:
         plan = analyze(objs)["plan"]
-    applied = {}
+    applied, dissolved, guarded = {}, [], []
     for o in objs:
         m = plan.get(o.name, "weighted") if method == "auto" else method
         _clear_bpr_mods(o)
@@ -227,20 +321,23 @@ def smooth(target=None, method="auto", plan=None, angle_deg=40.0, bevel_mm=0.4, 
             _smooth_data(me, angle_deg)
         elif m == "weighted":
             _smooth_data(me, angle_deg)
-            wn = o.modifiers.new("BPR_WeightedNormal", "WEIGHTED_NORMAL")
-            wn.mode, wn.keep_sharp, wn.weight = "FACE_AREA", True, 50
+            _add_weighted(o)
         elif m == "bevel_weighted":
             _smooth_data(me, angle_deg)
-            bv = o.modifiers.new("BPR_Bevel", "BEVEL")
-            bv.width = bevel_mm / 1000.0
-            bv.segments = bevel_segments
-            bv.limit_method = "ANGLE"
-            bv.angle_limit = math.radians(angle_deg)
-            bv.harden_normals = True
-            bv.use_clamp_overlap = True
-            bv.miter_outer = "MITER_ARC"
-            wn = o.modifiers.new("BPR_WeightedNormal", "WEIGHTED_NORMAL")
-            wn.mode, wn.keep_sharp, wn.weight = "FACE_AREA", True, 50
+            if dissolve_triangulated and _kind(me) == "cad_triangulated":
+                # Fan/sliver triangulation makes the bevel's arc miters solve near-parallel
+                # edge pairs; on Blender 5.2 for Windows that sends ~15 % of the evaluated
+                # vertices to ~1e15 m (8,020-face case, 99 % tris). Dissolving coplanar
+                # triangles first (0.5°) leaves clean n-gons and the same shape.
+                if me.users > 1:
+                    o.data = me = me.copy()
+                _dissolve(me, 0.5)
+                dissolved.append(o.name)
+            _add_bevel(o, bevel_mm, bevel_segments, angle_deg, "MITER_ARC")
+            _add_weighted(o)
+            guard = _guard_extent(o)
+            if guard:
+                guarded.append(guard)
         elif m == "subsurf":
             _smooth_data(me, 180.0)
             sd = o.modifiers.new("BPR_Subsurf", "SUBSURF")
@@ -260,14 +357,19 @@ def smooth(target=None, method="auto", plan=None, angle_deg=40.0, bevel_mm=0.4, 
             raise ValueError(f"unknown method {m}")
         applied[m] = applied.get(m, 0) + 1
     U.refresh()
-    return U.report(applied=applied, note="modifiers are named BPR_*; delete them to revert")
+    out = dict(applied=applied, dissolved=dissolved[:20], guarded=guarded[:20],
+               note="modifiers are named BPR_*; delete them to revert")
+    if audit:
+        a = shading_audit(objs)
+        out["audit"] = {k: a[k] for k in ("objects", "failing", "worst")}
+    return U.report(**out)
 
 
 def _has_subd(o):
     return any(m.type == "SUBSURF" and m.show_render for m in o.modifiers)
 
 
-def ensure_smooth(target=None, angle_deg=40.0, min_smooth=0.95, weighted=True):
+def ensure_smooth(target=None, angle_deg=40.0, min_smooth=0.95, weighted=True, fix=True, max_level=4):
     """Final shading pass of body preparation: no product mesh may show flat facets.
 
     Run it after everything that creates or rebuilds geometry (split_metal, add_solder,
@@ -284,6 +386,10 @@ def ensure_smooth(target=None, angle_deg=40.0, min_smooth=0.95, weighted=True):
         crisp. A mesh shared by several objects is copied first so objects outside the target
         never change. Components and enclosure parts also get a Weighted Normal modifier
         (keep sharp) so large flat faces next to small bevels do not shade dark.
+    Then the result is measured, not assumed: with `fix`, fix_shading() audits every object
+    (planar faces bent by interpolated normals, exploding modifiers) and escalates only the
+    failing ones up to `max_level` (Weighted Normal, sharp borders, dissolve, Bevel). The report carries the
+    audit; objects still failing need a MatCap look and usually a finer export.
     Returns how many objects were fixed and which still carry custom split normals (those
     override the smooth flags; bpr_normals clears them when it flips faces).
     """
@@ -316,8 +422,234 @@ def ensure_smooth(target=None, angle_deg=40.0, min_smooth=0.95, weighted=True):
         fixed.append(o.name)
         if getattr(me, "has_custom_normals", False):
             custom.append(o.name)
-    return U.report(objects=len(objs), smoothed=len(fixed), subd_cages=subd,
-                    examples=fixed[:15], custom_normals=custom[:15])
+    out = dict(objects=len(objs), smoothed=len(fixed), subd_cages=subd,
+               examples=fixed[:15], custom_normals=custom[:15])
+    if fix and objs:
+        U.refresh()
+        f = fix_shading(objs, max_level=max_level, angle_deg=angle_deg)
+        out["shading"] = {k: f[k] for k in ("rounds", "failing_before", "failing_after", "worst_after")}
+    return U.report(**out)
+
+
+# ------------------------------------------------------------------ shading audit
+
+def _planar_patches(me, dominance=4.0, min_area_mm2=0.5):
+    """Planar patches of a mesh and which of them dominate their smooth neighbours.
+
+    Returns a dict: per-face normal/area/patch id, the manifold face pairs (fa, fb) with their
+    edge (ea), whether each pair is coplanar (0.5°), and `dom` per patch: the patch is at least
+    `dominance` x larger than every patch it meets across a smooth (non-sharp) edge."""
+    nf, nl = len(me.polygons), len(me.loops)
+    fn = np.empty(nf * 3); me.polygons.foreach_get("normal", fn); fn = fn.reshape(-1, 3)
+    area = np.empty(nf); me.polygons.foreach_get("area", area)
+    lt = np.empty(nf, dtype=np.int64); me.polygons.foreach_get("loop_total", lt)
+    le = np.empty(nl, dtype=np.int64); me.loops.foreach_get("edge_index", le)
+    lf = np.repeat(np.arange(nf), lt)
+    sharp = np.zeros(len(me.edges), dtype=bool)
+    att = me.attributes.get("sharp_edge")
+    if att is not None and att.domain == "EDGE":
+        att.data.foreach_get("value", sharp)
+    # faces adjacent through manifold edges
+    order = np.argsort(le, kind="stable")
+    e_sorted, f_sorted = le[order], lf[order]
+    cnt = np.bincount(le, minlength=len(me.edges))
+    two = cnt[e_sorted] == 2
+    e2, f2 = e_sorted[two].reshape(-1, 2), f_sorted[two].reshape(-1, 2)
+    ea, fa, fb = e2[:, 0], f2[:, 0], f2[:, 1]
+    # planar patches: faces joined across edges whose normals agree within 0.5°
+    cop = (fn[fa] * fn[fb]).sum(1) > math.cos(math.radians(0.5))
+    # connected-component labels by min-label propagation with pointer jumping
+    root = np.arange(nf)
+    ca, cb = fa[cop], fb[cop]
+    while len(ca):
+        m = np.minimum(root[ca], root[cb])
+        new = root.copy()
+        np.minimum.at(new, ca, m)
+        np.minimum.at(new, cb, m)
+        new = new[new]
+        while True:
+            nxt = new[new]
+            if (nxt == new).all():
+                break
+            new = nxt
+        if (new == root).all():
+            break
+        root = new
+    _, patch = np.unique(root, return_inverse=True)
+    parea = np.bincount(patch, weights=area)
+    # largest neighbouring patch across a SMOOTH (non-sharp) edge
+    nb = (~cop) & (~sharp[ea])
+    pa, pb = patch[fa[nb]], patch[fb[nb]]
+    nmax = np.zeros(len(parea))
+    np.maximum.at(nmax, pa, parea[pb])
+    np.maximum.at(nmax, pb, parea[pa])
+    dom = (parea >= dominance * nmax) & (parea >= min_area_mm2 * 1e-6) & (nmax > 0)
+    return {"fn": fn, "area": area, "lt": lt, "lf": lf, "fa": fa, "fb": fb, "ea": ea, "cop": cop,
+            "sharp": sharp, "patch": patch, "parea": parea, "nmax": nmax, "dom": dom}
+
+
+def _audit_object(o, dg, tol_deg, dominance, min_area_mm2):
+    """Normal-interpolation errors on the planar faces of one evaluated object."""
+    ev = o.evaluated_get(dg)
+    me = ev.to_mesh()
+    try:
+        nf, nl = len(me.polygons), len(me.loops)
+        if nf == 0:
+            return None
+        co = U.mesh_coords(me)
+        if not np.isfinite(co).all():
+            return {"object": o.name, "exploded": True, "defect_share": 1.0, "max_dev_deg": 180.0}
+        cn = np.empty(nl * 3); me.corner_normals.foreach_get("vector", cn); cn = cn.reshape(-1, 3)
+        P = _planar_patches(me, dominance, min_area_mm2)
+        fn, area, lf, patch, dom = P["fn"], P["area"], P["lf"], P["patch"], P["dom"]
+        dom_face = dom[patch]
+        # deviation of each corner normal from its face normal, on dominant planar faces
+        dot = np.clip((cn * fn[lf]).sum(1), -1, 1)
+        dev = np.degrees(np.arccos(dot))
+        fdev = np.zeros(nf)
+        np.maximum.at(fdev, lf, dev)
+        bad = dom_face & (fdev > tol_deg)
+        tot = float(area[dom_face].sum())
+        share = float(area[bad].sum() / tot) if tot > 0 else 0.0
+        return {"object": o.name, "faces": nf, "planar_area_mm2": round(tot * 1e6, 1),
+                "defect_share": round(share, 4), "defect_mm2": round(float(area[bad].sum()) * 1e6, 2),
+                "max_dev_deg": round(float(fdev[dom_face].max()) if dom_face.any() else 0.0, 1),
+                "bad_faces": int(bad.sum())}
+    finally:
+        ev.to_mesh_clear()
+
+
+def _sharpen_dominant_borders(o, min_angle_deg=15.0, dominance=4.0, min_area_mm2=0.5):
+    """Mark as sharp the edges where a dominant planar patch meets a neighbour at more than
+    `min_angle_deg`, so the big face keeps its own normal; tangent transitions (fillets that
+    start below that angle) stay smooth. Changes only the sharp_edge attribute."""
+    me = o.data
+    if len(me.polygons) == 0:
+        return 0
+    P = _planar_patches(me, dominance, min_area_mm2)
+    fa, fb, ea, cop, patch, dom, fn = P["fa"], P["fb"], P["ea"], P["cop"], P["patch"], P["dom"], P["fn"]
+    ang = np.degrees(np.arccos(np.clip((fn[fa] * fn[fb]).sum(1), -1, 1)))
+    sel = (~cop) & (dom[patch[fa]] | dom[patch[fb]]) & (ang > min_angle_deg) & (~P["sharp"][ea])
+    if not sel.any():
+        return 0
+    att = me.attributes.get("sharp_edge") or me.attributes.new("sharp_edge", "BOOLEAN", "EDGE")
+    vals = np.zeros(len(me.edges), dtype=bool)
+    att.data.foreach_get("value", vals)
+    vals[ea[sel]] = True
+    att.data.foreach_set("value", vals)
+    me.update()
+    return int(sel.sum())
+
+
+def shading_audit(target=None, tol_deg=8.0, max_share=0.02, min_defect_mm2=0.5, dominance=4.0,
+                  min_area_mm2=0.5, extent_limit=1.5):
+    """Measure light/shadow errors caused by normal interpolation, per object, on the
+    evaluated mesh (modifiers included) — no render needed.
+
+    Smooth shading takes each corner normal from the faces around the vertex. On a large flat
+    face that meets small facets (a fillet strip, a sliver fan) the corner normals of the big
+    face tilt toward the small ones, so the face darkens/brightens toward that edge: the dark
+    gradients and streaks seen on CAD bodies after Shade Smooth. The test: find the dominant
+    planar patches (coplanar within 0.5°, at least `dominance` x larger than every patch they
+    meet across a smooth edge), and measure how far their corner normals deviate from the true
+    face normal. A face whose corners deviate more than `tol_deg` is a defect (8°: a flat face meeting
+    a tangent fillet legitimately tilts its corner normals by up to half a facet, ~4-7° on CAD
+    tessellation; the dark gradients and streaks that ruin renders are 10-100°); an object fails when defects cover more than
+    `max_share` of its dominant planar area AND more than `min_defect_mm2`, when its evaluated
+    extent exceeds `extent_limit` x its base mesh (an exploding modifier), or when it has
+    non-finite vertices. Curved regions are not judged: there, deviation is the point.
+    Returns per-object rows (worst first) and the names that fail."""
+    objs = [o for o in U.resolve_objects(target) if o.type == "MESH" and len(o.data.polygons)
+            and not o.name.startswith(("STUDIO_", "CAM_", "BPR_DIAG"))]
+    rows, failing, by_scene = [], [], {}
+    for o in objs:
+        sc = U.scene_of(o)
+        if sc is not None:
+            by_scene.setdefault(sc.name, []).append(o)
+    for scn, group in by_scene.items():
+        dg = U.depsgraph_for(bpy.data.scenes[scn])
+        for o in group:
+            r = _audit_object(o, dg, tol_deg, dominance, min_area_mm2)
+            if r is None:
+                continue
+            ratio = evaluated_extent_ratio(o, bpy.data.scenes[scn])
+            r["extent_ratio"] = round(ratio, 3) if math.isfinite(ratio) else "inf"
+            r["pass"] = (not r.get("exploded")) and ratio <= extent_limit and (
+                r["defect_share"] <= max_share or r.get("defect_mm2", 0) <= min_defect_mm2)
+            rows.append(r)
+            if not r["pass"]:
+                failing.append(o.name)
+    rows.sort(key=lambda r: (r["pass"], -r["defect_share"]))
+    return U.report(objects=len(rows), failing=failing, worst=rows[:15],
+                    criteria={"tol_deg": tol_deg, "max_share": max_share, "extent_limit": extent_limit})
+
+
+def fix_shading(target=None, max_level=4, bevel_mm=0.4, angle_deg=40.0, **audit_kw):
+    """Measure -> fix -> re-measure, per object, escalating only where the audit still fails.
+
+    Levels (each keeps what the previous one added):
+      0  smooth by angle (`angle_deg`) — what ensure_smooth gives;
+      1  Weighted Normal, face area, keep sharp (big faces keep their own normal);
+      2  sharp edges where a dominant flat patch meets a neighbour at > 15° (the big face keeps
+         its own normal; tangent fillets stay continuous) — cheap, and the fix that works on
+         small parts whose flat faces are ringed by many tiny rounding facets;
+      3  limited dissolve 0.5° of coplanar triangles + Weighted Normal at full weight
+         (removes the sliver fans that still pull the corners), borders re-sharpened;
+      4  Bevel (angle-limited, harden normals, sharp miter, width <= 1/40 of the thinnest
+         side) + Weighted Normal: real rounded transitions; extent-guarded.
+    Remesh is never applied here: it rebuilds the surface and erases holes, text and ribs; use
+    smooth(method="remesh_subd") on soft/organic parts by choice.
+    PCB layer objects (bpr_class) stop at level 2. Objects tagged bpr_keep_flat are skipped.
+    Returns the level each object reached and the audit before/after."""
+    objs = [o for o in U.resolve_objects(target) if o.type == "MESH" and not o.get("bpr_keep_flat")
+            and not o.name.startswith(("STUDIO_", "CAM_", "BPR_DIAG"))]
+    before = shading_audit(objs, **audit_kw)
+    todo = [bpy.data.objects[n] for n in before["failing"]]
+    levels, rounds = {}, []
+    pcb = ("MASK", "SILK", "COPPER", "PAD", "VIA", "TESTPOINT", "FIDUCIAL", "CORE", "SOLDER")
+    for lvl in range(0, max_level + 1):
+        if not todo:
+            break
+        for o in todo:
+            if o.data.users > 1:
+                o.data = o.data.copy()
+            if lvl == 0:
+                _smooth_data(o.data, angle_deg)
+            elif lvl == 1:
+                _add_weighted(o, 50)
+            elif lvl == 2:
+                _sharpen_dominant_borders(o)
+            elif lvl == 3:
+                if o.get("bpr_class") in pcb:
+                    continue
+                _dissolve(o.data, 0.5)
+                _smooth_data(o.data, angle_deg)
+                _sharpen_dominant_borders(o)
+                _add_weighted(o, 100)
+            elif lvl == 4:
+                if o.get("bpr_class") in pcb or _has_subd(o):
+                    continue
+                if o.modifiers.get("BPR_Bevel") is None:
+                    # never more than 1/40 of the part's thinnest side (a 0.4 mm bevel would
+                    # melt a 1 mm component); skip parts where that is below 20 µm
+                    w = min(bevel_mm, 1000.0 * min(o.dimensions) / 40.0)
+                    if w < 0.02:
+                        continue
+                    _add_bevel(o, w, 3, angle_deg, "MITER_SHARP")
+                _add_weighted(o, 100)
+                _guard_extent(o)
+            levels[o.name] = lvl
+        U.refresh()
+        a = shading_audit(todo, **audit_kw)
+        rounds.append({"level": lvl, "checked": len(todo), "still_failing": len(a["failing"])})
+        todo = [bpy.data.objects[n] for n in a["failing"]]
+    after = shading_audit(objs, **audit_kw)
+    return U.report(fixed_levels=dict(list(levels.items())[:30]), rounds=rounds,
+                    failing_before=before["failing"][:20], failing_after=after["failing"][:20],
+                    worst_after=after["worst"][:8],
+                    note="failing_after: look at the MatCap shading_diagnostic of these; "
+                         "remaining causes are usually coarse tessellation (re-export finer) "
+                         "or open/non-manifold shells")
 
 
 # ------------------------------------------------------------------ diagnostic render

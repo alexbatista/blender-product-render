@@ -37,32 +37,55 @@ import math
 from contextlib import contextmanager
 import bpr_util as U
 
-SKIP_PREFIXES = ("STUDIO_RIG", "CAMERAS", "OLD_LIGHTS", "BPR_")
+SKIP_PREFIXES = U.SETUP_PREFIXES + ("BPR_DIAG",)
 
 
 @contextmanager
 def scene_context(sc):
     """Make `sc` the context scene (and the window's scene when there is a UI)."""
     win = bpy.context.window
-    prev = win.scene if win else None
     if win:
         win.scene = sc
     try:
-        with bpy.context.temp_override(scene=sc):
+        # override the view layer too: with only scene= overridden, context.view_layer (and
+        # every refresh/bbox) would still belong to the previous window scene
+        with bpy.context.temp_override(scene=sc, view_layer=sc.view_layers[0]):
+            U.depsgraph_for(sc)
             yield sc
     finally:
         pass   # stay on the new scene in the UI; callers can activate() another one
 
 
 def _product_collections(src):
+    """Top-level collections and loose objects of `src` that carry product geometry: camera,
+    rig, backdrop, parked-light and diagnostic collections are left out (by bpr_role tag, name
+    prefix, or because they hold only cameras/lights), whatever naming the source shot used."""
     out = []
     for c in src.collection.children:
-        if c.name.startswith(SKIP_PREFIXES):
+        if c.name.startswith(SKIP_PREFIXES) or U.is_setup_collection(c):
             continue
         out.append(c)
     loose = [o for o in src.collection.objects
-             if not o.name.startswith(("STUDIO_", "CAM_")) and o.type in ("MESH", "EMPTY", "CURVE")]
+             if not o.name.startswith(("STUDIO_", "CAM_")) and o.get("bpr_role") not in U.SETUP_ROLES
+             and o.type in ("MESH", "EMPTY", "CURVE")]
     return out, loose
+
+
+def copy_layer_states(src, dst):
+    """Copy exclude / hide / holdout / indirect-only of every collection shared by the two
+    scenes' first view layers (e.g. a back cover excluded in an 'open' shot stays excluded)."""
+    s_states = U._layer_states(src)
+    d_states = U._layer_states(dst)
+    n = 0
+    for name, dl in d_states.items():
+        sl = s_states.get(name)
+        if sl is None or dl is d_states.get(dst.collection.name):
+            continue
+        for k in ("exclude", "hide_viewport", "holdout", "indirect_only"):
+            if getattr(dl, k) != getattr(sl, k):
+                setattr(dl, k, getattr(sl, k))
+                n += 1
+    return n
 
 
 def _copy_settings(src, dst):
@@ -137,6 +160,9 @@ def new_shot(name, source="preset", shot="hero_34", preset=None, reference=None,
     tag = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in name)
     if any(s.get("bpr_shot") == tag for s in bpy.data.scenes):
         raise ValueError(f"shot {tag!r} exists: pick another name or delete SHOT_{tag} first")
+    # product size measured in the SOURCE scene's own depsgraph (not the window scene's)
+    src_info = U.bbox_info(U.product_objects(src), src)
+    ref_size = U.check_product_size(src_info)
     sc = bpy.data.scenes.new(f"SHOT_{tag}")
     sc["bpr_shot"] = tag
     colls, loose = _product_collections(src)
@@ -144,9 +170,16 @@ def new_shot(name, source="preset", shot="hero_34", preset=None, reference=None,
         sc.collection.children.link(c)
     for o in loose:
         sc.collection.objects.link(o)
+    changed = copy_layer_states(src, sc)
     _copy_settings(src, sc)
+    try:
+        new_size = U.check_product_size(U.bbox_info(U.product_objects(sc), sc), reference_max_dim=ref_size)
+    except RuntimeError:
+        bpy.data.scenes.remove(sc)
+        raise
     preset = preset or src.get("bpr_preset") or "soft_highkey"
-    rep = {"scene": sc.name, "shot": tag, "source": source, "linked_collections": [c.name for c in colls]}
+    rep = {"scene": sc.name, "shot": tag, "source": source, "linked_collections": [c.name for c in colls],
+           "layer_states_copied": changed, "product_size_mm": round(new_size * 1000, 1)}
     with scene_context(sc):
         if aspect:
             C.set_aspect(aspect)
@@ -175,6 +208,9 @@ def new_shot(name, source="preset", shot="hero_34", preset=None, reference=None,
         else:
             raise ValueError("source must be 'preset', 'reference', 'view' or 'camera'")
         rep["render"] = R.configure("preview")
+    for c in sc.collection.children:
+        if c not in colls:
+            c["bpr_role"] = "setup"      # this shot's camera/rig/backdrop: never product elsewhere
     rep["next"] = ("bpr_render.exposure_check(path) to check the lighting (False Color); "
                    "do not start the final render until the user asks")
     return U.report(**rep)

@@ -79,9 +79,7 @@ def set_aspect(aspect="4:5", scale=None):
 def _fit_distance(cam, objs, center, direction, margin):
     """Binary-search the distance at which every bbox corner fits inside the frame × margin."""
     sc = bpy.context.scene
-    corners = []
-    for o in objs:
-        corners += [o.matrix_world @ Vector(c) for c in o.bound_box]
+    corners = U.world_corners(objs)
     lo, hi = 0.0, 1.0
     info = U.bbox_info(objs)
     hi = max(info["diag"] * 20, 0.05)
@@ -109,7 +107,7 @@ def _fit_ortho(cam, objs, margin):
     sc = bpy.context.scene
     U.refresh()
     inv = cam.matrix_world.inverted()
-    pts = [inv @ (o.matrix_world @ Vector(c)) for o in objs for c in o.bound_box]
+    pts = [inv @ w for w in U.world_corners(objs)]
     cx = (max(p.x for p in pts) + min(p.x for p in pts)) / 2
     cy = (max(p.y for p in pts) + min(p.y for p in pts)) / 2
     w = max(p.x for p in pts) - min(p.x for p in pts)
@@ -146,8 +144,7 @@ def create(shot="hero_34", target=None, name=None, lens=None, fstop=None, az=Non
     roll = r0 if roll is None else roll
     margin = m0 if margin is None else margin
     set_aspect(aspect)
-    objs = U.resolve_objects(target) if target else [o for o in bpy.context.scene.objects
-                                                     if o.type == "MESH" and not o.name.startswith("STUDIO_")]
+    objs = U.resolve_objects(target) if target else U.product_objects()
     U.refresh()
     info = U.bbox_info(objs)
     c = info["center"]
@@ -290,8 +287,7 @@ def orientation_sheet(path, size=420):
 def rig_orbit(camera=None, target=None):
     """Parent the camera to a pivot Empty at the product centre (for orbit/arc animations)."""
     cam = camera and bpy.data.objects.get(camera) or bpy.context.scene.camera
-    objs = U.resolve_objects(target) if target else [o for o in bpy.context.scene.objects
-                                                     if o.type == "MESH" and not o.name.startswith("STUDIO_")]
+    objs = U.resolve_objects(target) if target else U.product_objects()
     c = U.bbox_info(objs)["center"]
     piv = bpy.data.objects.get(cam.name + "_pivot") or bpy.data.objects.new(cam.name + "_pivot", None)
     if piv.name not in U.ensure_collection(U.scene_collection_name("CAMERAS")).objects:

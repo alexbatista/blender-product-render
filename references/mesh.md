@@ -41,7 +41,7 @@ repair merged 15k vertices and removed 43k degenerate faces in ~3 s.
 | `smooth_angle` (default for PCB layers) | smooth shading + sharp edges by angle (40°) | removes facets on hole walls, board edges and rounded outlines; planar faces unchanged; free | no edge rounding | PCB layers (mask, silk, copper, FR4), planar parts |
 | `flat_layer` | flat shading | exact, free | faceted on every curve | only when facets are intended (tag the object `bpr_keep_flat`) |
 | `weighted` | smooth-by-angle + **Weighted Normal** (face area, keep sharp) | fixes CAD sliver streaks without changing shape; cheap | no real edge rounding | components, non-manifold shells, any CAD part |
-| `bevel_weighted` (default for welded CAD parts) | smooth-by-angle + **Bevel** (angle-limited 30°, 0.4 mm, 3 seg, harden normals, clamp) + Weighted Normal | real highlight-catching edges, works in EEVEE and for close macro, keeps shape | needs welded, mostly manifold mesh; more polygons | housings, covers, metal parts |
+| `bevel_weighted` (default for welded CAD parts) | smooth-by-angle + (CAD triangulation: limited dissolve 0.5° first) + **Bevel** (angle-limited, 0.4 mm, 3 seg, harden normals, clamp, arc miter) + Weighted Normal; extent-guarded | real highlight-catching edges, works in EEVEE and for close macro, keeps shape | needs welded, mostly manifold mesh; more polygons; arc miters on sliver triangles can explode (guarded) | housings, covers, metal parts |
 | `subsurf` | smooth shading + **Subdivision Surface** | perfectly smooth curvature | lumps on triangulated CAD | quad/sub-d models only (`kind = quad_subd`) |
 | `remesh_subd` | **Remesh** voxel 0.4 mm + Subsurf + **Corrective Smooth** | rescues a terrible mesh into a smooth organic surface | changes shape, erases details < 2 voxels (text, ribs, holes) | soft/organic parts without fine detail (silicone, pebbles); never logos |
 | `none` | — | — | — | keep artist-made shading |
@@ -62,12 +62,69 @@ mesh. They combine well: modifier for the main edges, node for the rest.
   single organic part, not the whole product.
 - Apply modifiers (Ctrl+A) only before exporting or exploding geometry; for rendering keep them live.
 
+## Shading audit and fix loop (`shading_audit`, `fix_shading`)
+
+Shade Smooth changes how light and texture read on every surface: the shading normal is
+interpolated from the corner normals, and the bump of textured materials (VDI grain, FDM layers)
+is added on top of that interpolated normal. Texture *placement* does not move (it uses
+object/UV coordinates), but a bent normal shows as a dark gradient or streak that the texture
+then rides on. CAD triangulation causes exactly that: the corners of a big flat face take part
+of their normal from the sliver fans and fillet strips around them.
+
+So smoothing is followed by measurement, and geometry work is done only where the measurement
+fails — not a fixed recipe, and not a remesh "just in case":
+
+1. `shading_audit(target)` — on the evaluated mesh (modifiers included), per object:
+   - planar patches = faces joined across edges whose normals agree within 0.5°;
+   - dominant patches = at least 4× larger than every patch they meet across a smooth edge
+     (the big flat faces; fillet strips and cylinder facets are not judged — curvature there is
+     the point);
+   - defect = a dominant face whose corner normals deviate > 8° from the face normal (a tangent
+     fillet legitimately tilts them ~4–7°; real streaks are 10–100°);
+   - fails when defects cover > 2 % of the dominant area and > 0.5 mm², when the evaluated
+     extent exceeds 1.5× the base mesh, or when any vertex is non-finite.
+2. `fix_shading(failing)` — per failing object, one level at a time, re-measuring after each:
+
+   | Level | Change | What it fixes |
+   |---|---|---|
+   | 0 | smooth by angle 40° | facets on curves |
+   | 1 | Weighted Normal (face area, keep sharp) | big face pulled by small neighbours |
+   | 2 | sharp edges where a dominant patch meets a neighbour at > 15° | small parts whose flat faces are ringed by many tiny rounding facets |
+   | 3 | limited dissolve 0.5° + Weighted Normal at full weight, borders re-sharpened | sliver fans inside flat faces |
+   | 4 | Bevel (sharp miter, width ≤ 1/40 of the thinnest side) + Weighted Normal, extent-guarded | hard transitions that need real rounding |
+
+   PCB layer objects stop at level 2; Remesh is never automatic (it erases holes, text and
+   ribs — choose `smooth(method="remesh_subd")` for soft organic parts yourself).
+3. Look at the MatCap `shading_diagnostic` of anything in `failing_after`; the usual remaining
+   cause is coarse tessellation (export finer) or an open shell.
+
+Calibration on the Florence case body (8,020 faces, 99 % triangles, slivers 16 %):
+
+| State | Defect share | Visible in MatCap |
+|---|---|---|
+| smooth only | 76 % | diagonal light/shadow bands across the floor, pinched boss |
+| + Weighted Normal | 35 % | weaker bands |
+| + dissolve + WN | 7 % | faint |
+| `fix_shading` result (level 3) | < 2 % | clean, no bevel needed |
+| bevel + WN (hand fix) | 0.01 % | clean |
+
+On a 4,653-object PCB the whole pass takes ~6–8 s and a second run changes nothing.
+
+**Bevel explosion.** On Blender 5.2 for Windows, the Bevel modifier with `miter_outer =
+MITER_ARC` on that 8,020-face body sent 1,196 evaluated vertices to ~2e15 m (the Linux build
+does not reproduce it: platform numerics). The spikes leave the frame, so previews and the MatCap
+look normal while every bbox-based step downstream (camera fit, light placement, exposure
+regions) breaks. Limited dissolve first (8,020 → 2,722 faces) makes even the arc miter safe; the
+sharp miter never exploded. `smooth()` dissolves CAD triangulation before a Bevel and
+`_guard_extent` swaps the miter, then removes the Bevel, if the evaluated extent grows > 1.5×.
+
 ## Shade Smooth pass (`ensure_smooth`)
 
 `bpr_mesh.ensure_smooth(target=None, angle_deg=40.0, min_smooth=0.95, weighted=True)` is the last
 body-preparation step (pipeline stage 4d). Run it after the coplanar validation and again after
 any operation that creates or rebuilds geometry (`split_metal`, `add_solder`, imported parts),
-because separated pieces come out flat-shaded.
+because separated pieces come out flat-shaded. It ends with `fix_shading()` (above) on the
+objects it covers (`fix=False` skips it).
 
 - Objects with a Subdivision modifier (solder mounds, sub-d parts): every face smooth; creases,
   not sharp edges, define their rims.

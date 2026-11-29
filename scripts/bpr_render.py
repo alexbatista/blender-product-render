@@ -211,96 +211,244 @@ def render_shots(output_dir, confirmed=False, shots=None, mode="final", ext="png
 
 # ------------------------------------------------------------------ exposure check (False Color)
 
-# Blender's False Color view transform (AgX-based, measured on 5.2 with an emission ramp): colour
-# of each band and its range in EV relative to middle grey 0.18, after the scene exposure.
+# Blender's False Color view (5.2): flat colours, one per exposure band. Ranges are EV relative to
+# middle grey 0.18 after the scene exposure, measured with a 0.05 EV ramp pushed through the view
+# transform. The bands reported by exposure_check are NOT computed from these ranges: they are
+# read from the False Color image Blender writes (nearest palette colour per pixel), so they are
+# exactly what the user sees in the viewport. fc_palette() re-measures the palette on the running
+# Blender build and falls back to FC_PALETTE.
 EV_BANDS = [
-    ("black", -99.0, -10.3), ("blue", -10.3, -6.9), ("azure", -6.9, -4.45), ("cyan", -4.45, -1.65),
-    ("green", -1.65, -0.18), ("grey", -0.18, 0.33), ("lime", 0.33, 1.15), ("yellow", 1.15, 2.45),
-    ("orange", 2.45, 4.33), ("red", 4.33, 6.1), ("white", 6.1, 99.0)]
+    ("black", -99.0, -9.7), ("blue", -9.7, -6.9), ("azure", -6.9, -4.45), ("cyan", -4.45, -1.6),
+    ("green", -1.6, -0.15), ("grey", -0.15, 0.3), ("lime", 0.3, 1.2), ("yellow", 1.2, 2.45),
+    ("orange", 2.45, 4.35), ("red", 4.35, 6.15), ("white", 6.15, 99.0)]
+BAND_NAMES = [b[0] for b in EV_BANDS]
+FC_PALETTE = [(0, 0, 0), (0, 0, 255), (0, 120, 255), (0, 255, 255), (0, 255, 120), (120, 120, 120),
+              (120, 255, 0), (255, 255, 0), (255, 120, 0), (255, 0, 0), (255, 255, 255)]
+_PALETTE_CACHE = {}
 
 
-def _product_rect(sc, objs):
+def fc_palette(refresh=False):
+    """The False Color palette of this Blender build, ordered black ... white (sRGB 0-255).
+
+    Pushes a linear ramp from -12 to +8 EV through the False Color view transform with
+    Image.save_render and keeps every colour that holds for at least 3 ramp steps (transition
+    pixels are dropped). Cached per session."""
+    if _PALETTE_CACHE and not refresh:
+        return _PALETTE_CACHE["p"]
+    import numpy as np
+    pal = list(FC_PALETTE)
+    tmp_scene = bpy.data.scenes.new("_bpr_fc_palette")
+    img = None
+    try:
+        tmp_scene.view_settings.view_transform = "False Color"
+        tmp_scene.render.image_settings.file_format = "PNG"
+        evs = np.arange(-12.0, 8.0, 0.05)
+        img = bpy.data.images.new("_bpr_ramp", len(evs), 1, float_buffer=True)
+        lin = (0.18 * 2.0 ** evs).astype(np.float32)
+        img.pixels.foreach_set(np.stack([lin, lin, lin, np.ones_like(lin)], 1).ravel())
+        path = os.path.join(tempfile.gettempdir(), "_bpr_fc_ramp.png")
+        img.save_render(path, scene=tmp_scene)
+        rgb = _load_rgb8(path)[0]
+        runs, start = [], 0
+        for k in range(1, len(rgb) + 1):
+            if k == len(rgb) or np.abs(rgb[k].astype(int) - rgb[start].astype(int)).sum() > 6:
+                if k - start >= 3:
+                    runs.append(tuple(int(v) for v in rgb[start]))
+                start = k
+        if len(runs) == len(BAND_NAMES):
+            pal = runs
+    except Exception:
+        pass
+    finally:
+        if img is not None:
+            bpy.data.images.remove(img)
+        bpy.data.scenes.remove(tmp_scene)
+    _PALETTE_CACHE["p"] = pal
+    return pal
+
+
+def _load_rgb8(path):
+    """(h, w, 3) uint8 sRGB array of an image file, top row first."""
+    import numpy as np
+    im = bpy.data.images.load(path, check_existing=False)
+    try:
+        w, h = im.size
+        px = np.empty(w * h * 4, np.float32)
+        im.pixels.foreach_get(px)
+    finally:
+        bpy.data.images.remove(im)
+    return (px.reshape(h, w, 4)[::-1, :, :3] * 255.0 + 0.5).astype(np.uint8)
+
+
+def classify_false_color(path):
+    """Band index per pixel (0 = black ... 10 = white) of a False Color image file."""
+    import numpy as np
+    rgb = _load_rgb8(path).astype(np.int32)
+    pal = np.array(fc_palette(), np.int32)
+    d = ((rgb[:, :, None, :] - pal[None, None, :, :]) ** 2).sum(-1)
+    return d.argmin(-1)
+
+
+def band_shares(labels, sel=None):
+    """{band: share} of the pixels in `sel` (bool mask, default all)."""
+    import numpy as np
+    lab = labels if sel is None else labels[sel]
+    n = max(lab.size, 1)
+    cnt = np.bincount(lab.ravel(), minlength=len(BAND_NAMES))
+    return {b: round(float(c) / n, 4) for b, c in zip(BAND_NAMES, cnt)}
+
+
+def product_mask(scene=None, width=None, height=None):
+    """Exact product silhouette as seen by the scene camera: (h, w) bool array, top row first.
+
+    Renders only U.product_objects(scene) with Workbench (flat, no anti-aliasing, transparent
+    film) in a temporary scene that shares the camera — milliseconds, and immune to stale
+    bounding boxes, exploded modifiers or a backdrop counted as product. The user's scene is
+    not modified."""
+    import numpy as np
+    sc = scene or bpy.context.scene
+    if sc.camera is None:
+        raise RuntimeError(f"scene {sc.name!r} has no camera")
+    objs = U.product_objects(sc)
+    if not objs:
+        raise RuntimeError(f"scene {sc.name!r}: no product objects (all excluded or in setup collections)")
+    r0 = sc.render
+    w = width or max(int(r0.resolution_x * r0.resolution_percentage / 100), 4)
+    h = height or max(int(r0.resolution_y * r0.resolution_percentage / 100), 4)
+    tmp = bpy.data.scenes.new("_bpr_product_mask")
+    path = os.path.join(tempfile.gettempdir(), f"_bpr_mask_{os.getpid()}.png")
+    try:
+        for o in objs + [sc.camera]:
+            tmp.collection.objects.link(o)
+        tmp.camera = sc.camera
+        tmp.frame_set(sc.frame_current)
+        r = tmp.render
+        r.engine = "BLENDER_WORKBENCH"
+        r.resolution_x, r.resolution_y, r.resolution_percentage = w, h, 100
+        r.pixel_aspect_x, r.pixel_aspect_y = r0.pixel_aspect_x, r0.pixel_aspect_y
+        r.film_transparent = True
+        r.image_settings.file_format = "PNG"
+        r.image_settings.color_mode = "RGBA"
+        try:
+            tmp.display.render_aa = "OFF"
+        except Exception:
+            pass
+        tmp.display.shading.light = "FLAT"
+        tmp.display.shading.color_type = "SINGLE"
+        r.filepath = path
+        with bpy.context.temp_override(scene=tmp, view_layer=tmp.view_layers[0]):
+            bpy.ops.render.render(write_still=True, scene=tmp.name)
+        im = bpy.data.images.load(path, check_existing=False)
+        try:
+            px = np.empty(im.size[0] * im.size[1] * 4, np.float32)
+            im.pixels.foreach_get(px)
+            iw, ih = im.size
+        finally:
+            bpy.data.images.remove(im)
+        return px.reshape(ih, iw, 4)[::-1, :, 3] > 0.5
+    finally:
+        bpy.data.scenes.remove(tmp)
+
+
+def _rect_mask(sc, h, w):
+    """Fallback product region: projected evaluated bbox, sanity-checked."""
+    import numpy as np
     from bpy_extras.object_utils import world_to_camera_view
-    from mathutils import Vector
+    objs = U.product_objects(sc)
+    info = U.bbox_info(objs, sc)
+    U.check_product_size(info)
     xs, ys = [], []
-    for o in objs:
-        for b in o.bound_box:
-            p = world_to_camera_view(sc, sc.camera, o.matrix_world @ Vector(b))
-            xs.append(p.x); ys.append(p.y)
-    if not xs:
-        return None
-    return max(0.0, min(xs)), max(0.0, min(ys)), min(1.0, max(xs)), min(1.0, max(ys))
+    for c in U.world_corners(objs, sc):
+        p = world_to_camera_view(sc, sc.camera, c)
+        xs.append(p.x); ys.append(p.y)
+    m = np.zeros((h, w), bool)
+    if xs:
+        x0, x1 = max(0.0, min(xs)), min(1.0, max(xs))
+        y0, y1 = max(0.0, min(ys)), min(1.0, max(ys))
+        m[int((1 - y1) * h):int(np.ceil((1 - y0) * h)), int(x0 * w):int(np.ceil(x1 * w))] = True
+    return m
 
 
-def exposure_check(path, scale=40, samples=32, false_color=True):
-    """Look-dev exposure check, the scripted version of Color Management → View → False Color.
+def exposure_check(path, scale=40, samples=32, false_color=True, scene=None):
+    """Look-dev exposure check, the scripted version of Color Management -> View -> False Color.
 
-    Renders the active camera small, saves `path` with the False Color view transform (each
-    exposure band in its own colour: the quickest way to see a glare sheet, a crushed shadow
-    side or a backdrop that is too hot), and measures the scene-linear frame in EV relative to
-    middle grey (scene exposure included) for the product (its projected bounding box) and the
-    rest of the frame. The scene's own view transform is restored afterwards, so finals are
-    never rendered in False Color.
-    Returns the share of each False Color band (EV_BANDS: black … white) per region plus hints.
-    Reading it (EV relative to middle grey): grey ≈ 0, green/lime ±1, yellow +1.2…+2.5,
-    orange +2.5…+4.3, red +4.3…+6.1, white = clipped; cyan/azure/blue/black = −1.7 … −10.
+    Renders `scene` (default: context scene; any shot scene works, the window scene does not
+    matter) small with its camera, saves `path` with the False Color view transform and
+    `<path>_view.png` with the scene's own view, then measures:
+      - bands: every pixel of the saved False Color image is classified to its band by nearest
+        palette colour, so the shares are exactly what the viewport shows (exposure, look and
+        view transform included);
+      - regions: the product silhouette from product_mask() (Workbench render of the product
+        only, same camera) vs the background, plus the product split into left/centre/right
+        thirds of its horizontal extent (a veil or glare on one side shows up there).
+    The scene's own view transform is restored, so finals are never rendered in False Color.
+    Reading it (EV relative to middle grey): grey ~0, green/lime +-1, yellow +1.2...+2.5,
+    orange +2.5...+4.3, red +4.3...+6.1, white = clipped; cyan/azure/blue/black = -1.6 ... -10.
     Rules of thumb for product shots:
-      product red+white > 3 %   → a key/rim reflecting in glossy faces (lower it, swing it out of
-                                   the mirror direction, or raise roughness); top/iso views of
-                                   PCBs are the usual culprit
-      product black+blue > 8 %  → shadow side has no fill / bounce
-      high-key backdrop         → mostly yellow/orange; white means it clips
+      product red+white > 3 %   -> a key/rim reflecting in glossy faces (lower it, swing it out of
+                                   the mirror direction, or raise roughness)
+      product black+blue > 8 %  -> shadow side has no fill / bounce
+      high-key backdrop         -> mostly yellow/orange; white means it clips
+    A washed, desaturated veil on glossy solder mask can stay in the lime/yellow bands: check
+    it with bpr_studio.veil_check() on the `_view.png`.
     """
     import numpy as np
-    sc = bpy.context.scene
+    sc = scene or bpy.context.scene
+    if not false_color:
+        raise ValueError("exposure_check measures the False Color image; keep false_color=True")
     r, vs, im = sc.render, sc.view_settings, sc.render.image_settings
     keep = dict(pct=r.resolution_percentage, spp=sc.cycles.samples, fmt=im.file_format,
                 depth=im.color_depth, mode=im.color_mode, vt=vs.view_transform, look=vs.look)
-    r.resolution_percentage = min(scale, keep["pct"])
-    sc.cycles.samples = min(samples, keep["spp"])
+    view_path = os.path.splitext(path)[0] + "_view.png"
     t = time.time()
     try:
-        bpy.ops.render.render()
+        r.resolution_percentage = min(scale, keep["pct"])
+        sc.cycles.samples = min(samples, keep["spp"])
+        with bpy.context.temp_override(scene=sc, view_layer=sc.view_layers[0]):
+            bpy.ops.render.render(scene=sc.name)
         rr = bpy.data.images["Render Result"]
-        exr = os.path.join(tempfile.gettempdir(), "_bpr_expo.exr")
-        im.file_format = "OPEN_EXR"; im.color_depth = "32"; im.color_mode = "RGB"
-        rr.save_render(exr)
-        if false_color:
-            im.file_format = "PNG"; im.color_depth = "8"
+        im.file_format = "PNG"; im.color_depth = "8"; im.color_mode = "RGB"
+        rr.save_render(view_path, scene=sc)
+        try:
+            vs.view_transform = "False Color"
+            rr.save_render(path, scene=sc)
+        finally:
+            vs.view_transform = keep["vt"]
             try:
-                vs.view_transform = "False Color"
-                rr.save_render(path)
-            finally:
-                vs.view_transform = keep["vt"]
-                try:
-                    vs.look = keep["look"]
-                except TypeError:
-                    pass
+                vs.look = keep["look"]
+            except TypeError:
+                pass
+        labels = classify_false_color(path)
+        h, w = labels.shape
+        try:
+            mask, mask_src = product_mask(sc, w, h), "render"
+        except Exception as e:
+            mask, mask_src = _rect_mask(sc, h, w), f"bbox ({str(e)[:80]})"
     finally:
         r.resolution_percentage, sc.cycles.samples = keep["pct"], keep["spp"]
         im.file_format, im.color_depth, im.color_mode = keep["fmt"], keep["depth"], keep["mode"]
-    img = bpy.data.images.load(exr, check_existing=False)
-    w, h = img.size
-    px = np.empty(w * h * 4, np.float32); img.pixels.foreach_get(px)
-    bpy.data.images.remove(img)
-    px = px.reshape(h, w, 4)
-    Y = 0.2126 * px[..., 0] + 0.7152 * px[..., 1] + 0.0722 * px[..., 2]
-    ev = np.log2(np.maximum(Y, 1e-8) / 0.18) + vs.exposure
-    objs = [o for o in sc.objects if o.type == "MESH" and not o.name.startswith("STUDIO_") and o.visible_get()]
-    mask = np.zeros((h, w), bool)
-    rect = _product_rect(sc, objs) if sc.camera else None
-    if rect:
-        x0, y0, x1, y1 = rect
-        mask[int(y0 * h):int(np.ceil(y1 * h)), int(x0 * w):int(np.ceil(x1 * w))] = True
-    def bands(sel):
-        n = max(int(sel.sum()), 1)
-        return {lab: round(float(((ev >= lo) & (ev < hi) & sel).sum()) / n, 4) for lab, lo, hi in EV_BANDS}
-    prod, rest = bands(mask), bands(~mask)
+    if mask.shape != labels.shape:
+        raise RuntimeError(f"mask {mask.shape} and image {labels.shape} differ")
+    if not mask.any():
+        raise RuntimeError("the product is not in frame (empty product mask)")
+    ys, xs = np.nonzero(mask)
+    x0, x1 = xs.min(), xs.max() + 1
+    cols = np.arange(w)[None, :]
+    thirds = {}
+    for k, (a, b) in zip(("left", "center", "right"),
+                         ((x0, x0 + (x1 - x0) / 3), (x0 + (x1 - x0) / 3, x0 + 2 * (x1 - x0) / 3),
+                          (x0 + 2 * (x1 - x0) / 3, x1))):
+        thirds[k] = band_shares(labels, mask & (cols >= a) & (cols < b))
+    prod, rest = band_shares(labels, mask), band_shares(labels, ~mask)
     hints = []
     if prod["red"] + prod["white"] > 0.03:
         hints.append("product highlights too strong (red/white in False Color): lower or swing the light "
                      "reflecting in glossy faces (check glare_guard_moved, scale_lights(0.7, 'rim'/'key')), "
                      "or raise roughness")
+    side = {k: v["red"] + v["white"] for k, v in thirds.items()}
+    if max(side.values()) > 0.05 and max(side.values()) > 3 * (min(side.values()) + 0.005):
+        hints.append(f"glare concentrated on the product's {max(side, key=side.get)} third: a light near "
+                     f"the frame edge reflects there (perspective widens the mirror cone; see rim lighting)")
     if prod["black"] + prod["blue"] > 0.08:
         hints.append("product shadow side crushed (black/blue): add fill/bounce (scale_lights(1.3, 'fill'))")
     if sc.get("bpr_preset", "") in ("soft_highkey", "pcb_clean") and \
@@ -308,6 +456,9 @@ def exposure_check(path, scale=40, samples=32, false_color=True):
         hints.append("high-key backdrop not bright enough (should read yellow/orange): raise the bg light or exposure")
     if rest["white"] > 0.2:
         hints.append("backdrop clipping (white): lower the bg light")
-    return {"false_color": path if false_color else None, "seconds": round(time.time() - t, 1),
-            "product_rect": [round(v, 3) for v in rect] if rect else None,
-            "product": prod, "background": rest, "hints": hints or ["exposure OK"]}
+    return {"scene": sc.name, "false_color": path, "view": view_path, "seconds": round(time.time() - t, 1),
+            "mask": mask_src, "product_px_share": round(float(mask.mean()), 4),
+            "product_rect": [round(float(x0) / w, 3), round(1 - float(ys.max() + 1) / h, 3), round(float(x1) / w, 3),
+                             round(1 - float(ys.min()) / h, 3)],
+            "product": prod, "product_thirds": thirds, "background": rest, "frame": band_shares(labels),
+            "hints": hints or ["exposure OK"]}

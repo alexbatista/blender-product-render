@@ -58,35 +58,99 @@ Alex's taste (review 1): high-key must not look washed out — keep a clear ligh
 
 Color Management → View → **False Color** replaces the image by exposure bands, so glare and
 crushed shadows are read objectively instead of by eye on a small preview. Measured on Blender
-5.2 (EV relative to middle grey 0.18, after the scene exposure):
+5.2 (EV relative to middle grey 0.18, after the scene exposure; flat colours, re-measured on the
+running build by `bpr_render.fc_palette()`):
 
 | Colour | EV | Reading on a product shot |
 |---|---|---|
 | black / blue | < −6.9 | crushed: no fill reaches it |
-| azure / cyan | −6.9 … −1.65 | deep / normal shadow side |
-| green / grey / lime | −1.65 … +1.15 | mid-tones (grey = middle grey) |
-| yellow / orange | +1.15 … +4.33 | bright faces, high-key backdrop |
-| red | +4.33 … +6.1 | hot: only small specular points should be here |
-| white | > +6.1 | clipped |
+| azure / cyan | −6.9 … −1.6 | deep / normal shadow side |
+| green / grey / lime | −1.6 … +1.2 | mid-tones (grey = middle grey) |
+| yellow / orange | +1.2 … +4.35 | bright faces, high-key backdrop |
+| red | +4.35 … +6.15 | hot: only small specular points should be here |
+| white | > +6.15 | clipped |
 
-`bpr_render.exposure_check(path)` renders the active camera small, saves the False Color image,
-returns the share of each band for the product (projected bounding box) and the backdrop, adds
-hints, and restores the scene's view transform (finals are never rendered in False Color).
-Use it after every lighting change, in every scene:
+`bpr_render.exposure_check(path, scene=sc)` renders that scene's camera small, saves the False
+Color image (`path`) and the normal view (`<path>_view.png`), and restores the view transform
+(finals are never rendered in False Color). The band shares are read from the False Color image
+itself: each pixel is classified to the nearest palette colour, so the numbers are what the
+viewport shows, exposure and look included. Bands computed from linear pixel values with a fixed
+EV table are not equivalent (exposure, look and palette edges): on a real file they differed
+from the picture by up to 22 pp. Regions:
+
+- `product`: the exact silhouette from `product_mask()` — a Workbench render of
+  `U.product_objects(sc)` only, same camera, in a temporary scene. A projected bounding box was
+  unreliable (stale when another scene is the window scene, poisoned by exploded modifiers and
+  backdrops) and is only the fallback (`mask` says which was used).
+- `product_thirds`: left / centre / right thirds of the product's horizontal extent (glare or
+  a veil on one side), `background`, `frame`.
+
+Reading it, after every lighting change, in every scene:
 
 - product red+white > 3 % → a light reflects in glossy faces. Typical on high iso/top views of a
   PCB, where the mirror direction rises with the camera and the rim/kicker boxes behind the board
   land in it: rebuild with the glare guard (it keeps the light's edge outside the reflection),
   `scale_lights(0.7, "rim")`, or raise the mask/plastic roughness slightly.
+- red/white concentrated in one third → a light near the frame edge; in perspective see below.
 - product black+blue > 8 % → raise fill or bounce.
 - high-key backdrop should be mostly yellow/orange; white = clipping, green/grey = too dark.
 
+## Rim lights: orthographic vs perspective cameras
+
+The glare guard places the rim outside the mirror direction of the product's flat glossy faces.
+For an **orthographic** camera that is exact: all view rays are parallel, so a flat solder mask
+has one mirror direction everywhere. A **perspective** camera fans its rays out by
+±atan(sensor / 2 / lens) — about ±10° at 100 mm — and a long strip light adds its own angular
+extent. Near a frame corner the mirror cone then reaches the strip's edge and the mask shows a
+washed, desaturated veil. That veil sits in the lime/yellow bands, so a red/white count misses
+it. (Analogy: ortho is a collimated beam, every point sees the same reflection geometry;
+perspective is a point source, and the incidence angle drifts across the aperture.)
+
+So `build()` (and every `new_shot`) gives each rim two variants that switch with the camera type:
+
+| Light | Pose | Receivers (light-linking set) |
+|---|---|---|
+| `<SHOT>_RIM_ortho` | as placed by the preset + glare guard | product: `PL_RIM_ortho_<SHOT>_RIM` = EXCLUDE{backdrop} |
+| `<SHOT>_RIM_persp` | same pose (module shields and other metals keep the rim) | `PL_RIM_persp_<SHOT>` = EXCLUDE{backdrop, mask plates, parts that still clip} |
+| `<SHOT>_RIM_persp_alt` | orbited about world Z through the product centre | `PL_RIM_persp_alt_<SHOT>` = INCLUDE{parts that clipped} |
+
+- Switching: drivers on `hide_render` and `hide_viewport`, one SINGLE_PROP variable `t` on the
+  scene, path `camera.data.type` (the enum reads as an int: PERSP 0, ORTHO 1, PANO 2):
+  ortho rim `t != 1`, persp rims `t == 1`. Reading `scene.camera` means a swapped-in camera is
+  followed too: a render always picks the right rim; in the viewport call
+  `refresh_rim_drivers()` after assigning another camera. To change projection later, change
+  only `cam.data.type` — the right rim follows. `rim_status()` lists them.
+- Tags: `bpr_role="rim"`, `bpr_camera="ORTHO"|"PERSP"`; persp_alt also `bpr_rim_alt`.
+- `refine_persp_rim()` (run by `build` when the camera is perspective): renders a False Color
+  preview, ray-casts from the camera through a sample of the red/white product pixels, reflects
+  each view ray about the hit normal, and keeps the hits whose reflection lands on a persp rim
+  (angular radius + 8°). Parts with ≥ 3 such hits leave the persp set and get the alt rim,
+  orbited by twice the smallest angle (5° steps) at which none of those reflections reaches it.
+  It reports the parts, the angle and red+white before/after.
+- `veil_check(view_png, scene=sc)`: mask pixels (G > 1.25·R and G > 1.25·B) split into thirds of
+  the board's horizontal extent; brighter/darker outer third luminance ≤ 1.10 and saturation
+  difference ≤ 0.03 pass. Reference case: perspective with the veil 1.33 and 0.51 vs 0.66;
+  after the fix 1.02 and 0.67 vs 0.66. Board content (a large copper pour on one side) also moves
+  these numbers, so compare the same board before and after a change rather than trusting the
+  absolute verdict alone.
+
 ## Light linking (Cycles 4.0+)
 
-`ob.light_linking.receiver_collection = coll` restricts a light to the objects in `coll`.
-The rig keeps two link collections outside the scene tree: `BPR_PRODUCT_LINK` (product meshes)
-and `BPR_BACKDROP_LINK` (sweep). If you add parts after `build()`, add them to the product link
-collection or rebuild.
+`ob.light_linking.receiver_collection = coll` restricts a light to the objects in `coll`; each
+member is INCLUDE or EXCLUDE (`coll.collection_objects[i].light_linking.link_state`).
+`bpr_studio.link_set(name, objects, state)` builds such a set outside the scene tree.
+
+**Collection instances:** when the instancer Empty belongs to a receiver set, its membership wins
+over the per-object membership of everything it instances. An INCLUDE{instancer} rim therefore
+lights the whole instance, and a mask-excluding or metal-only rim silently does nothing in scenes
+whose product is an instance (the PCBO_* shots). Rules the rig follows:
+
+- product-only lights (rim, kicker) use an EXCLUDE set holding the backdrop (`PL_PRODUCT_<SHOT>`
+  / `PL_RIM_ortho_*`), never an INCLUDE set holding the product;
+- per-part sets name the instanced objects themselves (MASK_T, a shield), never the instancer.
+
+Backdrop lights use `BPR_BACKDROP_LINK_<SHOT>` = INCLUDE{sweep}. Parts added after `build()` are
+lit by product lights automatically (they are not in the EXCLUDE set).
 
 ## Further reading
 
