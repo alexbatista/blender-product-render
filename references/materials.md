@@ -50,6 +50,26 @@ Roughness is a perceptual mapping (highlight width under a softbox), grain is a 
 bump with distance ≈ 4·Ra. The texture only resolves in macro shots — at hero distance it shows
 as highlight breadth, which is why the roughness value matters more than the bump.
 
+### Ceramic component bodies (MLCC)
+
+MLCC bodies are sintered ceramic (BaTiO3-type dielectric under a thin ceramic cover layer):
+unglazed, matte, and slightly translucent. Light enters the grain structure and comes back out
+within a few tenths of a millimetre, so the edges and corners of the body read softer and a
+little lighter than paint would — visible in any macro photo of a 0603/0805 — while the body
+never looks waxy. `bpr_library.ceramic_body(mat)` gives the library's `cmp:ceramic_tan` and
+`cmp:mlcc_gray` (and the fallback builder) that look:
+
+| Parameter | Value | Why |
+|---|---|---|
+| Subsurface | Random Walk, weight 0.8 | most light is scattered, not reflected at the surface |
+| Subsurface Scale | 0.25 mm | parts are 0.3–1.25 mm thick: the light must die out inside them; a 2 mm scale with a low weight shows nothing |
+| Radius ratio | 1, 0.75, 0.5 | warm glow; a stronger red bias turns the tan pink on the edges |
+| Roughness | 0.50–0.62 (noise-driven) | unglazed ceramic has no specular hotspot |
+
+Base colour, bump and bevel stay as tuned. Terminations are separate metal objects, so the glow
+stops at them like in the photo. Tantalum and resistor bodies are moulded epoxy/overcoat and stay
+opaque.
+
 ### Why SSS on light plastics
 
 White/pastel ABS/PC scatter light a few mm under the surface; the terminator becomes soft and

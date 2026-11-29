@@ -84,7 +84,8 @@ The bundled copy is generated from a working library .blend (Alex keeps his at
    ```
 
    `build()` re-files the original materials (`LEGACY_MAP`), replaces same-named entries in place
-   (users are remapped), rewrites `blender_assets.cats.txt` and the index, and renders a 256 px
+   (users are remapped), applies `ceramic_body()` to `CERAMIC_KEYS` (MLCC bodies: matte,
+   short-range subsurface — see materials.md; a project material taken as-is gets it too), rewrites `blender_assets.cats.txt` and the index, and renders a 256 px
    preview for every non-legacy asset on a 30 mm sphere (real scale). Keep a copy first.
 2. Re-bundle into the skill (compressed, preview-rig objects dropped, index with colour/tag
    metadata and a new version):

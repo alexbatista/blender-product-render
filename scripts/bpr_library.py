@@ -421,6 +421,51 @@ def bundle(dst_dir=BUNDLED_DIR, version=None):
     return rep
 
 
+
+# ------------------------------------------------------------------ ceramic component bodies
+
+# MLCC bodies are sintered BaTiO3-type ceramic: unglazed, matte, and slightly translucent. Light
+# enters the grain structure and scatters back out within a few tenths of a millimetre, so
+# edges and corners read softer and a little lighter than an opaque paint would, while the body
+# never looks like wax. In Principled terms that is a high Subsurface Weight with a SHORT radius
+# (Subsurface Scale ~0.25 mm); a low weight with a long radius (the earlier 0.05 / 2 mm) is
+# invisible on parts 0.3-1.25 mm thick. The red-heavy radius ratio stays moderate (1, 0.75, 0.5):
+# a stronger red bias shifts the tan toward pink on the edges.
+CERAMIC_KEYS = ("cmp:ceramic_tan", "cmp:mlcc_gray")
+CERAMIC_BODY = {"weight": 0.8, "scale_mm": 0.25, "radius": (1.0, 0.75, 0.5), "roughness": (0.5, 0.62)}
+
+
+def ceramic_body(mat, weight=None, scale_mm=None, radius=None, roughness=None):
+    """Turn a component-body material into matte, slightly translucent sintered ceramic.
+
+    Sets Random Walk subsurface (weight, radius, scale in metres) on its Principled BSDF and
+    moves its roughness into `roughness` (min, max): through the Map Range that drives the
+    roughness when there is one, else as a constant (the mean). Base colour, bump and bevel are
+    kept, so the hue the material was tuned to stays."""
+    c = dict(CERAMIC_BODY)
+    for k, v in (("weight", weight), ("scale_mm", scale_mm), ("radius", radius), ("roughness", roughness)):
+        if v is not None:
+            c[k] = v
+    nt = mat.node_tree
+    p = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    p.subsurface_method = "RANDOM_WALK"
+    p.inputs["Subsurface Weight"].default_value = c["weight"]
+    p.inputs["Subsurface Radius"].default_value = c["radius"]
+    p.inputs["Subsurface Scale"].default_value = c["scale_mm"] / 1000.0
+    rs = p.inputs["Roughness"]
+    lo, hi = c["roughness"]
+    src = rs.links[0].from_node if rs.is_linked else None
+    if src is not None and src.type == "MAP_RANGE":
+        src.inputs["To Min"].default_value, src.inputs["To Max"].default_value = lo, hi
+    elif src is None:
+        rs.default_value = 0.5 * (lo + hi)
+    mat["bpr_family"] = "ceramic:matte_sss"
+    if mat.asset_data:
+        mat.asset_data.tags.new("ceramic", skip_if_exists=True)
+        mat.asset_data.tags.new("subsurface", skip_if_exists=True)
+    return {"material": mat.name, **c}
+
+
 # ------------------------------------------------------------------ library content
 
 def _spec():
@@ -794,6 +839,13 @@ def _build(project_blend, previews, preview_dir):
             report["built"].append(name)
         except Exception as e:
             report["errors"].append(f"{key}: {e!r}")
+    # ceramic bodies get their translucency here, whether they came from the project or _spec()
+    for key in CERAMIC_KEYS:
+        if key in index:
+            m = bpy.data.materials[index[key]["name"]]
+            ceramic_body(m)
+            index[key] = _index_entry(m, key, index[key]["catalog"])
+            report.setdefault("ceramic", []).append(m.name)
     write_catalogs(lib_dir)
     import time
     json.dump({"id": LIB_ID, "version": time.strftime("%Y.%m.%d.%H%M"),

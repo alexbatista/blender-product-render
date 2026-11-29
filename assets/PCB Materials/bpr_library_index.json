@@ -1,6 +1,6 @@
 {
  "id": "bpr-pcb-materials",
- "version": "2026.11.28",
+ "version": "2026.11.29",
  "blend": "PCB Materials.blend",
  "materials": {
   "enc:abs_black_glossy": {
@@ -1466,9 +1466,11 @@
    "catalog": "Components/Passives & Discretes",
    "tags": [
     "passive",
-    "component"
+    "component",
+    "ceramic",
+    "subsurface"
    ],
-   "family": "plastic:satin",
+   "family": "ceramic:matte_sss",
    "color": [
     0.21223,
     0.20156,
@@ -1480,9 +1482,11 @@
    "catalog": "Components/Passives & Discretes",
    "tags": [
     "florence",
-    "project-tuned"
+    "project-tuned",
+    "ceramic",
+    "subsurface"
    ],
-   "family": "plastic:satin",
+   "family": "ceramic:matte_sss",
    "color": [
     0.33245,
     0.19462,
