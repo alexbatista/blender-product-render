@@ -213,7 +213,8 @@ def light_sweep(light_name, start=1, seconds=3.0, travel=2.5, axis="X"):
 def reveal_from_dark(start=1, seconds=2.0, roles=("key", "fill", "rim", "kicker", "graze")):
     """Fade the studio lights up from black (energy keys), for dark-rim openers."""
     end = start + _f(seconds)
-    coll = bpy.data.collections.get("STUDIO_RIG")
+    import bpr_studio
+    coll = bpy.data.collections.get(bpr_studio.rig_name())
     for o in (coll.all_objects if coll else []):
         if o.type == "LIGHT" and o.get("bpr_role") in roles:
             e = o.data.energy

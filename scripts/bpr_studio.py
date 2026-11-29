@@ -149,12 +149,17 @@ def list_presets():
     return {k: v["doc"] for k, v in PRESETS.items()}
 
 
+def rig_name(scene=None):
+    """The rig collection of this scene (STUDIO_RIG, or STUDIO_RIG_<shot> in a shot scene)."""
+    return U.scene_collection_name(RIG, scene)
+
+
 def _clear_rig():
-    coll = bpy.data.collections.get(RIG)
+    coll = bpy.data.collections.get(rig_name())
     if coll:
         for o in list(coll.all_objects):
             bpy.data.objects.remove(o, do_unlink=True)
-    return U.ensure_collection(RIG)
+    return U.ensure_collection(rig_name())
 
 
 def _cyc_mesh(width, depth, height, radius, segments=24):
@@ -251,8 +256,11 @@ def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None,
     glare_guard: a light sitting in the camera's mirror direction about the product's flat top
     (azimuth +180°, same elevation) paints a white sheet of glare over every glossy flat surface —
     a PCB's mask, a display, a lacquered lid. Photographers raise or swing such lights; this
-    rotates any non-backdrop light found inside `glare_cone` degrees of that direction away
-    from it and reports the change. Disable for deliberate full-surface sheen.
+    rotates any non-backdrop light whose *edge* (centre ± its angular radius) falls inside
+    `glare_cone` degrees of that direction, lifting it when swinging is not enough, and reports
+    the change. High isometric/top views are where it matters most: the mirror direction rises
+    with the camera and the rim/kicker boxes behind the product land in it. Disable for
+    deliberate full-surface sheen.
     mirror: flip every light's azimuth (key on camera-left), e.g. to match a reference image.
     """
     P = dict(PRESETS[preset])
@@ -272,6 +280,7 @@ def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None,
             o.hide_render = True
             o.hide_viewport = True
     cam = camera or bpy.context.scene.camera
+    cyc = None
     cam_az = 0.0
     if cam:
         d = (cam.location - c)
@@ -294,7 +303,7 @@ def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None,
             depth = max(depth, 2.0 * reach + 4 * L)
             width = max(width, cam.data.ortho_scale * 3)
         me = _cyc_mesh(width=width, depth=depth, height=6 * L, radius=2.2 * L)
-        cyc = bpy.data.objects.new("STUDIO_cyc", me); coll.objects.link(cyc)
+        cyc = bpy.data.objects.new("STUDIO_cyc" + U.shot_tag(), me); coll.objects.link(cyc)
         cyc.location = (c.x, c.y, info["min"].z)
         cyc.rotation_euler = (0, 0, math.radians(cam_az + 90))   # back wall opposite the camera
         cyc.data.materials.append(_bg_material(bgc, P["floor_rough"], glossy=(floor == "glossy")))
@@ -311,10 +320,11 @@ def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None,
             if o.name not in pcoll.objects:
                 pcoll.objects.link(o)
 
-    bcoll = bpy.data.collections.get("BPR_BACKDROP_LINK") or bpy.data.collections.new("BPR_BACKDROP_LINK")
+    bname = U.scene_collection_name("BPR_BACKDROP_LINK")
+    bcoll = bpy.data.collections.get(bname) or bpy.data.collections.new(bname)
     for o in list(bcoll.objects):
         bcoll.objects.unlink(o)
-    cyc_ob = bpy.data.objects.get("STUDIO_cyc")
+    cyc_ob = cyc
     if cyc_ob:
         bcoll.objects.link(cyc_ob)
     back = U.spherical(Vector(), 1.0, cam_az + 180, 0).normalized()
@@ -329,14 +339,20 @@ def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None,
         if mirror and role != "bg":      # key from camera-left instead of camera-right
             az = -az
         if glare_guard and role != "bg" and cam:
-            for _ in range(8):
-                if _ang(az, el, 180.0, cam_el) >= glare_cone:
+            # a big soft box reflects over its whole angular extent, not just its centre: keep
+            # its *edge* outside the cone (this is what lit the whole mask in iso/top views)
+            radius = math.degrees(math.atan(0.5 * max(sx, sy) / max(dist, 1e-6)))
+            need = glare_cone + radius
+            for _ in range(12):
+                if _ang(az, el, 180.0, cam_el) >= need:
                     break
                 az += 15.0 if az >= 180.0 or az < 0 else -15.0
             else:
-                pass
+                # could not swing far enough around: lift it above the reflection instead
+                while el < 85 and _ang(az, el, 180.0, cam_el) < need:
+                    el += 5.0
             if (abs(az), el) != next(((abs(l[2]), l[3]) for l in lights if l[0] == name)):
-                guarded.append((name, round(az, 1)))
+                guarded.append((name, round(az, 1), round(el, 1)))
         ld = bpy.data.lights.new(name, "AREA")
         ld.shape = "RECTANGLE"; ld.size, ld.size_y = sx * L, sy * L
         d = dist * L
@@ -369,6 +385,7 @@ def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None,
         made.append("SUN_window")
 
     _world(P["world"])
+    bpy.context.scene["bpr_preset"] = preset
     vs = bpy.context.scene.view_settings
     vs.view_transform = "AgX"
     try:
@@ -390,7 +407,7 @@ def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None,
 
 def scale_lights(factor=1.0, role=None):
     """Quick global or per-role intensity trim after a test render (e.g. role='rim', 0.7)."""
-    coll = bpy.data.collections.get(RIG)
+    coll = bpy.data.collections.get(rig_name())
     for o in (coll.all_objects if coll else []):
         if o.type == "LIGHT" and (role is None or o.get("bpr_role") == role):
             o.data.energy *= factor

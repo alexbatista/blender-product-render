@@ -32,9 +32,18 @@ material colours more literally (useful for colour-accurate CMF approval renders
 - Animation: PNG sequence → encode afterwards; MP4 H.264 only for quick previews.
 - Social sizes: 1080×1350 (4:5), 1080×1920 (9:16), 1440×1440 (1:1); web hero 1920×1080 or 3840×2160.
 
+## When to render (never automatically)
+
+The final render is the user's call. Finish the setup (all shot scenes look-dev'd with
+`exposure_check()`), summarise the scenes, and ask whether to render now — all shots, some, or
+not now. Without a yes, save the .blend and stop. `background()` and `render_shots()` refuse to
+run unless `confirmed=True`; `background(..., preview=True)` is the capped look-dev exception
+(≤ 50 % resolution, ≤ 64 samples). `render_shots(dir, confirmed=True)` applies the "final" mode
+to every scene with a camera and starts one background job per scene (`--scene SHOT_<name>`).
+
 ## Background jobs
 
-`background(output, animation=False, frame=None)` saves a copy (`_bpr_job_<stamp>.blend`) next
+`background(output, animation=False, frame=None, confirmed=…, preview=…, scene=None)` saves a copy (`_bpr_job_<stamp>.blend`) next
 to the output and runs `blender --background copy.blend --render-output … --render-frame N`
 (or `--render-anim`). `job_status(job)` parses the log (saved frames, last progress line, errors).
 Clean up the `_bpr_job_*` files when done. Use the same approach (subprocess with

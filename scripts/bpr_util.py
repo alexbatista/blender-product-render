@@ -102,6 +102,20 @@ def resolve_objects(target=None):
 
 # ---------------------------------------------------------------- collections
 
+def shot_tag(scene=None):
+    """Suffix that keeps per-shot data apart: "" for the main scene, "_<shot>" for scenes made by
+    bpr_scene.new_shot (scene["bpr_shot"]). Collections such as STUDIO_RIG and CAMERAS and the
+    default camera name use it, so each shot owns its own rig and camera while the product
+    collections are shared between scenes."""
+    sc = scene or bpy.context.scene
+    t = sc.get("bpr_shot") if sc else None
+    return f"_{t}" if t else ""
+
+
+def scene_collection_name(base, scene=None):
+    return base + shot_tag(scene)
+
+
 def ensure_collection(path, parent=None):
     """Create nested collections from a 'A/B/C' path and return the leaf."""
     parent = parent or bpy.context.scene.collection

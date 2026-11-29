@@ -54,6 +54,33 @@ Alex's taste (review 1): high-key must not look washed out — keep a clear ligh
 | Need transparent PNG | `build(floor="shadow_catcher")` |
 | Glossy floor reflection | `build(floor="glossy")` + `front` shot |
 
+## Exposure check with False Color (look-dev)
+
+Color Management → View → **False Color** replaces the image by exposure bands, so glare and
+crushed shadows are read objectively instead of by eye on a small preview. Measured on Blender
+5.2 (EV relative to middle grey 0.18, after the scene exposure):
+
+| Colour | EV | Reading on a product shot |
+|---|---|---|
+| black / blue | < −6.9 | crushed: no fill reaches it |
+| azure / cyan | −6.9 … −1.65 | deep / normal shadow side |
+| green / grey / lime | −1.65 … +1.15 | mid-tones (grey = middle grey) |
+| yellow / orange | +1.15 … +4.33 | bright faces, high-key backdrop |
+| red | +4.33 … +6.1 | hot: only small specular points should be here |
+| white | > +6.1 | clipped |
+
+`bpr_render.exposure_check(path)` renders the active camera small, saves the False Color image,
+returns the share of each band for the product (projected bounding box) and the backdrop, adds
+hints, and restores the scene's view transform (finals are never rendered in False Color).
+Use it after every lighting change, in every scene:
+
+- product red+white > 3 % → a light reflects in glossy faces. Typical on high iso/top views of a
+  PCB, where the mirror direction rises with the camera and the rim/kicker boxes behind the board
+  land in it: rebuild with the glare guard (it keeps the light's edge outside the reflection),
+  `scale_lights(0.7, "rim")`, or raise the mask/plastic roughness slightly.
+- product black+blue > 8 % → raise fill or bounce.
+- high-key backdrop should be mostly yellow/orange; white = clipping, green/grey = too dark.
+
 ## Light linking (Cycles 4.0+)
 
 `ob.light_linking.receiver_collection = coll` restricts a light to the objects in `coll`.

@@ -31,6 +31,8 @@ SHOTS = {
     "dutch_float": (30, 18, 85, 8.0, 14, 1.3, "tilted dynamic frame for levitating products (#7 #57 #94)"),
     "macro": (30, 25, 120, 3.2, 0, 1.0, "detail crop with shallow focus (#2 #40 #58 #61 #65 #149 #182 #192)"),
     "back_34": (145, 22, 85, 8.0, 0, 1.18, "rear 3/4: ports, labels, wall mount"),
+    "iso": (45, 35.264, 100, 8.0, 0, 1.15, "isometric view from above (35.26° elevation, 45° azimuth); "
+            "projection='orthographic' gives a true isometric — watch glossy tops (glare guard, exposure_check)"),
 }
 FRONTS = {"-Y": -90.0, "+Y": 90.0, "-X": 180.0, "+X": 0.0}
 
@@ -149,12 +151,13 @@ def create(shot="hero_34", target=None, name=None, lens=None, fstop=None, az=Non
     U.refresh()
     info = U.bbox_info(objs)
     c = info["center"]
-    name = name or f"CAM_{shot}"
+    name = name or f"CAM_{shot}{U.shot_tag()}"
+    cams = U.scene_collection_name("CAMERAS")
     cd = bpy.data.cameras.get(name) or bpy.data.cameras.new(name)
     cam = bpy.data.objects.get(name)
     if cam is None:
         cam = bpy.data.objects.new(name, cd)
-        U.ensure_collection("CAMERAS").objects.link(cam)
+        U.ensure_collection(cams).objects.link(cam)
     cd.type = "ORTHO" if ortho else "PERSP"
     cd.lens = lens
     cd.sensor_width = 36.0
@@ -215,8 +218,8 @@ def create(shot="hero_34", target=None, name=None, lens=None, fstop=None, az=Non
 
     if dof:
         fe = bpy.data.objects.get(name + "_focus") or bpy.data.objects.new(name + "_focus", None)
-        if fe.name not in U.ensure_collection("CAMERAS").objects:
-            U.ensure_collection("CAMERAS").objects.link(fe)
+        if fe.name not in U.ensure_collection(cams).objects:
+            U.ensure_collection(cams).objects.link(fe)
         fe.empty_display_size = info["max_dim"] * 0.05
         if isinstance(focus, str) and bpy.data.objects.get(focus):
             fe.location = U.bbox_info([bpy.data.objects[focus]])["center"]
@@ -291,8 +294,8 @@ def rig_orbit(camera=None, target=None):
                                                      if o.type == "MESH" and not o.name.startswith("STUDIO_")]
     c = U.bbox_info(objs)["center"]
     piv = bpy.data.objects.get(cam.name + "_pivot") or bpy.data.objects.new(cam.name + "_pivot", None)
-    if piv.name not in U.ensure_collection("CAMERAS").objects:
-        U.ensure_collection("CAMERAS").objects.link(piv)
+    if piv.name not in U.ensure_collection(U.scene_collection_name("CAMERAS")).objects:
+        U.ensure_collection(U.scene_collection_name("CAMERAS")).objects.link(piv)
     piv.location = c
     U.refresh()
     mw = cam.matrix_world.copy()

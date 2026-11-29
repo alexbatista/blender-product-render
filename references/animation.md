@@ -54,7 +54,7 @@ instead of `action.fcurves` (removed in 5.0).
 
 `bpr_render.configure("animation", video=True)` → 192 spp adaptive + denoise, persistent data,
 PNG sequence (preferred: resumable, no recompression) and optional MP4. Render with
-`bpr_render.background(output=".../shot_####.png", animation=True)` so the session stays free.
+`bpr_render.background(output=".../shot_####.png", animation=True, confirmed=True)` — after the user agreed to render — so the session stays free.
 Assemble with the Video Sequencer or ffmpeg (`ffmpeg -framerate 30 -i shot_%04d.png -c:v libx264
 -crf 16 -pix_fmt yuv420p shot.mp4`). Keep motion blur on for camera moves; turn it off for
 exploded technical views if parts must stay crisp.

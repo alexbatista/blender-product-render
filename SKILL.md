@@ -29,7 +29,7 @@ import bpr_inspect; importlib.reload(bpr_inspect); result = bpr_inspect.run()
 - The canonical, always-current copy is the GitHub repo
   https://github.com/alexbatista/blender-product-render (the folder above is its clone). If the
   scripts bundled with this skill lack a module this file mentions (e.g. `bpr_mesh`,
-  `bpr_normals`, `bpr_reference`, `bpr_zfight`, `bpr_parts`), use the workstation folder or the repo.
+  `bpr_normals`, `bpr_reference`, `bpr_zfight`, `bpr_parts`, `bpr_scene`), use the workstation folder or the repo.
 - Skill folder on the same machine as Blender (Claude Code locally): use the skill's own path.
 - Skill in a cloud session, Blender on the user's computer (Cowork): zip `scripts/` **and
   `assets/`**, send it with SendUserFile, write it to a folder on the device with
@@ -74,11 +74,12 @@ checklist at the end. Ask the user only what the scene can't tell you (marked **
 | 4a′ | **Merged parts** | `bpr_parts.find_merged()` → `preview(obj, path)` per candidate → `split_metal(obj, hint=…, finish=…)` / `split_all(exclude=[…])` | connectors exported as one mesh/one colour (pins, SMD feet, hold-down tabs, shells fused into the housing): split by shape into `<name>_METAL` (after repair + normals: the wall-thickness rays need welded, outward-facing meshes); **look at the red/grey previews**, use the user's context ("H2 é pin header", "contatos estanhados") for `hint`/`finish`, **ASK** when a part is ambiguous; `references/pcb.md` |
 | 4b | Enclosure | `bpr_import.name_parts()` → `separate_coplanar()` → `bpr_materials.assign_from_source_names(objs, process=…)` → **4c** | `references/materials.md`; **ASK** moulded vs printed, colours/finishes; show the part-name table and rename what the heuristics got wrong |
 | 4c | **Coplanar validation** | loop `r = bpr_zfight.resolve()` until `r["clean"]` or not `r["more"]`, then `bpr_zfight.scan()` | mandatory after any layer/coplanar fix: exact scan for visible overlaps that remain (silk corners, shared outline edges, pad vs pour, sub-bodies) + automatic stagger/shrink + targeted pass; **report the final scan**; survivors → `check_camera(at_mm)` + macro preview + manual fix; `references/pcb.md` |
-| 5 | Camera | `bpr_camera.create("hero_34", aspect="4:5", projection="perspective")` | perspective is the default (it is what real cameras do); **ASK**/offer `projection="orthographic"` for technical, spec-sheet or exploded-diagram output; `references/camera.md` |
-| 6 | Studio | `bpr_studio.build("soft_highkey")` | after the camera (lights are placed camera-relative); `references/lighting.md` |
-| 7 | Look-dev loop | `bpr_render.configure("preview")` + `preview()` / `background()` | tweak with `scale_lights(f, role)`, exposure, materials |
+| 5 | Camera | `bpr_camera.create("hero_34", aspect="4:5", projection="perspective")` | main scene's shot; perspective is the default (it is what real cameras do); **ASK**/offer `projection="orthographic"` for technical, spec-sheet or exploded-diagram output (`"iso"` shot = true isometric); `references/camera.md` |
+| 6 | Studio | `bpr_studio.build("soft_highkey")` | after the camera (lights are placed camera-relative; size-aware glare guard); `references/lighting.md` |
+| 6b | **More shots** | `bpr_scene.new_shot(name, source=…)` | **every** additional view — preset, reference image, the user's current viewport, an existing camera, a screenshot — becomes its own scene `SHOT_<name>` with the full standard setup (shared product, own camera/rig/backdrop/world, preview render settings); never re-aim an existing shot; see *Shot scenes* below |
+| 7 | Look-dev loop | `bpr_render.exposure_check(path)` + `preview()` / `background(preview=True)` | per scene: look at the False Color image and the band shares (red/white on the product = glare, black/blue = crushed); tweak with `scale_lights(f, role)`, exposure, materials; `references/lighting.md` |
 | 8 | Animation | `bpr_anim.*` | `references/animation.md` |
-| 9 | Final | `bpr_render.configure("final"\|"animation")` + `background()` | `references/render.md` |
+| 9 | Final | **ASK first** → `bpr_render.render_shots(dir, confirmed=True)` / `background(out, confirmed=True)` | the final render **never starts on its own**: when the setup is done, summarise the scenes and ask whether to render now (all shots / some / not now). Without a yes, save the .blend and stop; `background()`/`render_shots()` refuse to run without `confirmed=True`; `references/render.md` |
 
 Order inside 4a matters: materials are assigned per object before joining (joins keep per-face
 materials) and solder is built from individual pads. Re-running a stage on an already processed
@@ -107,6 +108,26 @@ adequate.
 - FDM layers along an axis other than Z, unusual colours and custom finishes are built.
 - Pick by hand: `bpr_library.get("enc:abs_white_vdi30")`, browse `bpr_library.list_keys("enc:")`.
 - Keys, catalogues, adequacy rules, rebuilding and re-bundling: `references/material-library.md`.
+
+### Shot scenes (every new view = a new scene)
+
+Whenever the user asks for another view — "faz uma vista isométrica", a reference image, a
+screenshot of their viewport, "usa a posição atual da câmera" — create it with
+`bpr_scene.new_shot(name, source=...)`; do not move the camera of an existing scene:
+
+| Input | Call |
+|---|---|
+| a preset angle | `new_shot("iso", shot="iso", projection="orthographic")` |
+| a reference image | `new_shot("ref1", source="reference", reference=path)` (camera + studio from the picture) |
+| "this view" / current viewport (Blender UI open) | `new_shot("view1", source="view")` (position, rotation, lens/ortho scale) |
+| an existing camera | `new_shot("cam2", source="camera", camera="CAM_hero_34")` |
+| a viewport *screenshot* only | `source="reference"` with the screenshot (no numbers in a picture), or ask the user to keep that view open and use `"view"` |
+
+The new scene links the product collections (one geometry, one set of materials and fixes),
+gets its own camera, light rig (`STUDIO_RIG_<name>`), backdrop and world, copies units,
+resolution and frame range, uses the source scene's studio preset unless told otherwise, and is
+set to preview quality. Then run `exposure_check()` in it. `bpr_scene.list_shots()` /
+`activate(name)` list and switch scenes. Presets with `float` move the shared `PRODUCT_ROOT`.
 
 ### Choosing the look
 
@@ -170,7 +191,14 @@ Florence enclosures default to injection-moulded VDI 30; use FDM when asked.
   repeated blades, loose pin shells), previews the split and moves the metal into
   `<name>_METAL` with a gold/tin/nickel material.
 - **Light in the camera's mirror direction** → white sheet of glare over glossy flat tops.
-  `build(glare_guard=True)` swings such lights away and reports it.
+  `build(glare_guard=True)` swings such lights away (keeping the light's *edge*, not just its
+  centre, outside the reflection; lifting it if swinging is not enough) and reports it. High
+  iso/top views of PCBs are the typical case: confirm with `exposure_check()` — red/white on
+  the board in False Color means a reflection still hits the camera.
+- **Judging exposure by eye on a preview** → glare and crushed shadows hide in small PNGs.
+  `bpr_render.exposure_check()` renders the False Color view (Color Management → View → False
+  Color) and measures the bands per region; use it on every scene during look-dev, never for
+  finals (it restores the view transform).
 - **Area-light Spread concentrates power** in Cycles (75° ≈ 4×, 45° ≈ 6.6× on-axis). The rig
   compensates (`SPREAD_GAIN`); remember it when adding lights by hand.
 - **Lights left over from the import** at the old scale swamp the rig; `build()` parks them.
@@ -181,8 +209,10 @@ Florence enclosures default to injection-moulded VDI 30; use FDM when asked.
 
 ## Verification checklist (look at every preview)
 
-1. Exposure: white parts just below clipping with visible shading; backdrop separates from the
-   product (high-key backdrop ~#E0–E8, dark presets ≤ #1A).
+1. Exposure (`exposure_check()` per scene): no red/white on the product except tiny specular
+   points, no black/blue shadow areas; white parts just below clipping with visible shading;
+   backdrop separates from the product (high-key backdrop yellow/orange in False Color, ~#E0–E8;
+   dark presets ≤ #1A).
 2. No glare sheets on flat glossy surfaces; no black/stripy lines or corner dots (z-fighting —
    `bpr_zfight.scan()` reports `clean: True`); no fireflies.
 3. Materials come from the library where one is adequate (the assignment table says so) and read
@@ -192,7 +222,8 @@ Florence enclosures default to injection-moulded VDI 30; use FDM when asked.
 4. Framing: product fills ~60–75 % of the frame (hero) with breathing room; focus where intended.
 5. Matches the chosen reference category (compare side by side if the user gave references).
 
-Report what you changed and show the preview. Keep the user's scene organised: everything the
+Report what you changed and show the preview. At the end, list the scenes and **ask whether to
+render now** — never start the final render without that answer. Keep the user's scene organised: everything the
 skill creates is prefixed (`STUDIO_`, `CAM_`, `PCB_`, `CMP_`, `SRC_`) and grouped in collections.
 
 ## Reference files
@@ -200,6 +231,7 @@ skill creates is prefixed (`STUDIO_`, `CAM_`, `PCB_`, `CMP_`, `SRC_`) and groupe
 - `scripts/bpr_reference.py` — reference-image analysis, recipe and compare sheet (see above).
 - `scripts/bpr_zfight.py` — coplanar-overlap scan, automatic repair loop, conflict camera.
 - `scripts/bpr_parts.py` — split merged component bodies into plastic and metal parts.
+- `scripts/bpr_scene.py` — shot scenes: one scene per view with the standard setup.
 - `references/visual-language.md` — Alex's 200-image reference library distilled: categories,
   lighting/camera/CMF patterns, which preset reproduces which images (IDs).
 - `references/mesh.md` — mesh-quality checks, repair, modifier toolbox (Bevel, Weighted Normal,
