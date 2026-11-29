@@ -68,9 +68,22 @@ when colours are ambiguous; override with `o["bpr_family"] = "metal_nickel"` bef
 Altium OBJ bodies arrive with inconsistent triangle winding (on the Florence board ~3.6k of
 4.6k objects, ~400k faces, including half of every core and pour). Cycles renders them, but the
 mask's Fresnel/translucency, FR4 SSS and solder gloss evaluate from the wrong side. Run
-`bpr_normals.fix_normals()` after `classify()`: closed shells are oriented outward by signed
-volume; the zero-thickness mask and silk planes (open shells) are oriented away from the board
-using their T/B side tag. Takes ~4 s for the whole board.
+`bpr_normals.fix_normals()` after `classify()` and `bpr_mesh.repair()`:
+
+- Each object is analysed on a welded copy (faces that only touch by position become one body)
+  and every body is oriented by **ray parity**: rays cast along and against sample normals count
+  surface crossings (even looking out, odd looking in). When the samples of a body disagree
+  (non-manifold body, inconsistent winding) the decision is taken face by face. Results map back
+  face by face; the object's topology is not changed.
+- Bodies the rays cannot decide — the zero-thickness mask and silk planes — fall back to the
+  side tag (face away from the board) or, for closed shells, positive signed volume.
+- The old shell-only rule (signed volume / "away from the centre") left unwelded bodies
+  inverted: on Florence the Quectel shield had 5 865 of 6 486 faces inside-out, LEDs and chip
+  terminations were inverted, and 3.6 % of the faces seen from outside were back faces.
+- `fix_normals(verify=True)` (default) audits the result with a 6-direction ray grid
+  (`audit_normals()`, ≈86 000 rays, ~2 s), re-runs objects above 2 % back faces with denser
+  sampling and returns the audit. Florence after the fix: 0.07 % back faces on parts, 0 % on
+  the plates; ~11 s for the whole board (4 655 objects, 1 M faces). Report the audit share.
 
 ## Merged component bodies (pins painted like the housing)
 

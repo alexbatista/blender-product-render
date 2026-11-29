@@ -67,7 +67,7 @@ checklist at the end. Ask the user only what the scene can't tell you (marked **
 | 2 | Normalise | `bpr_normalize.run(kind="pcb"\|"product", front="-Y")` | metres, Z-up, grounded, origins centred, `PRODUCT_ROOT` |
 | 2b | **Mesh check** | `bpr_mesh.analyze(target)` | read-only: slivers, unwelded seams, degenerate/loose geometry, non-manifold, ngons + a per-object smoothing plan; tell the user what was found; `references/mesh.md` |
 | 2c | **Mesh repair** | `bpr_mesh.repair(target)` | weld 1 µm seams, remove degenerate faces and loose bits |
-| 2d | **Fix normals** | `bpr_normals.fix_normals(target)` (dry run: `report_normals()`) | after repair; PCBs: after `bpr_pcb.classify()` (single-sided layers oriented by side tag) |
+| 2d | **Fix normals** | `bpr_normals.fix_normals(target)` (dry run: `report_normals()`) | after repair; PCBs: after `bpr_pcb.classify()`. Ray-parity orientation on a welded copy (works on unwelded Altium/STEP bodies), plates by side tag; built-in audit (`audit_normals()`, 6-direction ray grid) re-runs bad objects — **report `audit.share`** (expect < 0.5 %) |
 | 2e | **Surface smoothing** | `bpr_mesh.smooth(target, plan=…)` then `shading_diagnostic(path)` | modifier stack per object: flat layers / Weighted Normal / Bevel + Weighted Normal / Subdivision / Remesh+Subd (all `BPR_*`, non-destructive); **look at the MatCap diagnostic** before shading |
 | 3 | Identify front | `bpr_camera.orientation_sheet(path)` → look → `bpr_camera.set_front("+Y")` | **ASK** if ambiguous |
 | 4a | PCB | `bpr_pcb.classify()` → `bpr_mesh.repair()` → `bpr_normals.fix_normals()` → **4a′** → `bpr_mesh.smooth()` → `assign_materials()` → `fix_layer_stack()` → `add_solder()` → `organize()` → **4c** | `references/pcb.md` |
@@ -154,9 +154,11 @@ Florence enclosures default to injection-moulded VDI 30; use FDM when asked.
 - **Inverted / mixed normals** (whole bodies inside-out, random triangle winding — Altium OBJ
   flips about half of each body's faces —, mirrored parts) → Cycles still draws them, but
   Fresnel, coat, transmission, SSS, bevel and bump all invert: white plastic goes grey, glass and
-  the translucent mask misbehave. `bpr_normals.fix_normals` makes each shell consistent and
-  outward (closed shells by signed volume, open plates by context) and clears stale custom
-  normals; `bpr_normalize` already re-winds objects baked with a mirroring transform.
+  the translucent mask misbehave. `bpr_normals.fix_normals` orients every body by ray parity
+  on a welded copy (unwelded faces are the norm in EDA exports; signed volume alone leaves them
+  inverted), falls back to the side tag for single-sided plates, clears stale custom normals
+  and audits the result; `bpr_normalize` already re-winds objects baked with a mirroring
+  transform.
 - **Coplanar faces** (EDA mask plane vs component bottoms/silk; logo letters, icons, LED
   diffusers flush with a housing face) → black stripes that change per sample.
   `bpr_pcb.fix_layer_stack` and `bpr_import.separate_coplanar` lift by µm along the face normal;
