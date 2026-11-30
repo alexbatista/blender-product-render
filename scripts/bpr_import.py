@@ -71,7 +71,9 @@ def separate_coplanar(target, lift_um=15.0, tol_um=2.0, max_part_ratio=0.5):
     """
     import numpy as np
     from mathutils import Vector
-    objs = [o for o in U.resolve_objects(target) if o.type == "MESH"]
+    # seated inlays (bpr_inlay) are positioned by bpr_inlay.fix_inlays: lifting them again would
+    # break the single front plane they share
+    objs = [o for o in U.resolve_objects(target) if o.type == "MESH" and not o.get("bpr_inlay")]
     U.refresh()
     info = {o: U.bbox_info([o]) for o in objs}
     vol = {o: max(info[o]["size"].x * info[o]["size"].y * info[o]["size"].z, 1e-15) for o in objs}

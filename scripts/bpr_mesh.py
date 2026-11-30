@@ -250,6 +250,51 @@ def _add_weighted(o, weight=50):
     return wn
 
 
+
+BEVEL_THICKNESS_FRACTION = 0.25
+
+
+def min_thickness(o, samples=400):
+    """Thinnest wall of an object (m): the smaller of its smallest bbox side and the 10th
+    percentile of inward ray lengths from face centres (ray along -normal to the opposite
+    side). A 0.2 mm logo glyph returns 0.2 mm; a 118 mm case with 1.6 mm walls returns ~1.6 mm."""
+    from mathutils.bvhtree import BVHTree
+    from mathutils import Vector
+    me = o.data
+    dims = [d for d in o.dimensions if d > 0]
+    bb = min(dims) if dims else 0.0
+    nf = len(me.polygons)
+    if nf == 0:
+        return bb
+    scale = max(o.matrix_world.to_scale())
+    bvh = BVHTree.FromPolygons([v.co for v in me.vertices], [p.vertices for p in me.polygons], epsilon=0.0)
+    area = np.empty(nf); me.polygons.foreach_get("area", area)
+    rng = np.random.default_rng(0)
+    pick = rng.choice(nf, min(samples, nf), replace=False, p=area / area.sum()) if area.sum() > 0 else range(nf)
+    ds = []
+    for i in pick:
+        poly = me.polygons[int(i)]
+        n = poly.normal
+        loc, _n, _i, d = bvh.ray_cast(poly.center - n * 1e-7, -n)
+        if loc is not None and d > 1e-9:
+            ds.append(d * scale)
+    ray = float(np.percentile(ds, 10)) if len(ds) >= 5 else bb
+    return min(bb, ray) if bb else ray
+
+
+def _is_planar_extrusion(me, tol=0.99):
+    """True when every face is parallel or perpendicular to one axis (a flat plate, a logo
+    glyph, a label): such parts need flat shading with sharp edges, never a bevel."""
+    nf = len(me.polygons)
+    if nf == 0:
+        return False
+    n = np.empty(nf * 3); me.polygons.foreach_get("normal", n); n = n.reshape(-1, 3)
+    area = np.empty(nf); me.polygons.foreach_get("area", area)
+    ax = n[np.argmax(area)]
+    d = np.abs(n @ ax)
+    return bool(((d > tol) | (d < 1 - tol)).all())
+
+
 def evaluated_extent_ratio(o, scene=None):
     """Largest evaluated dimension / largest base-mesh dimension (1.0 = modifiers keep the
     size; inf = non-finite vertices). Evaluated in a scene that contains the object."""
@@ -299,6 +344,11 @@ def smooth(target=None, method="auto", plan=None, angle_deg=40.0, bevel_mm=0.4, 
     sharp edges above `angle_deg`, so curved CAD surfaces lose their facets while real edges
     stay crisp.
 
+    A bevel is never wider than 25 % of the object's thinnest wall (min_thickness); below
+    0.02 mm a planar extrusion (plate, glyph, label) gets flat shading with sharp edges and
+    anything else Weighted Normal without a bevel (`thin_parts` reports them). Objects tagged
+    bpr_keep_flat / bpr_inlay are left alone, and hosts of seated inlays keep their bevel off
+    the pocket rims (bpr_inlay.unbevel_pockets).
     bevel_weighted on a CAD-triangulated mesh first dissolves coplanar triangles (0.5°,
     `dissolve_triangulated`), then every object with a Bevel is checked: if the evaluated
     extent exceeds 1.5x the base mesh, the arc miter is swapped for a sharp miter, and if that
@@ -308,7 +358,8 @@ def smooth(target=None, method="auto", plan=None, angle_deg=40.0, bevel_mm=0.4, 
     objs = [o for o in U.resolve_objects(target) if o.type == "MESH" and not o.name.startswith("STUDIO_")]
     if method == "auto" and plan is None:
         plan = analyze(objs)["plan"]
-    applied, dissolved, guarded = {}, [], []
+    applied, dissolved, guarded, thin = {}, [], [], []
+    objs = [o for o in objs if not o.get("bpr_keep_flat") and not o.get("bpr_inlay")]
     for o in objs:
         m = plan.get(o.name, "weighted") if method == "auto" else method
         _clear_bpr_mods(o)
@@ -333,11 +384,25 @@ def smooth(target=None, method="auto", plan=None, angle_deg=40.0, bevel_mm=0.4, 
                     o.data = me = me.copy()
                 _dissolve(me, 0.5)
                 dissolved.append(o.name)
-            _add_bevel(o, bevel_mm, bevel_segments, angle_deg, "MITER_ARC")
-            _add_weighted(o)
-            guard = _guard_extent(o)
-            if guard:
-                guarded.append(guard)
+            # never wider than a quarter of the part's thinnest wall: a 0.4 mm bevel on a 0.2 mm
+            # glyph folds its faces over at sharp corners (black wedges, no vertex explosion)
+            t_mm = min_thickness(o) * 1000.0
+            width = min(bevel_mm, BEVEL_THICKNESS_FRACTION * t_mm)
+            if width < 0.02:
+                if _is_planar_extrusion(me):
+                    _smooth_data(me, 30.0)          # flat faces, every extrusion edge sharp
+                    thin.append({"object": o.name, "thickness_mm": round(t_mm, 3), "method": "flat, sharp edges"})
+                else:
+                    _add_weighted(o)
+                    thin.append({"object": o.name, "thickness_mm": round(t_mm, 3), "method": "weighted, no bevel"})
+            else:
+                _add_bevel(o, width, bevel_segments, angle_deg, "MITER_ARC")
+                _add_weighted(o)
+                if width < bevel_mm:
+                    thin.append({"object": o.name, "thickness_mm": round(t_mm, 3), "bevel_mm": round(width, 3)})
+                guard = _guard_extent(o)
+                if guard:
+                    guarded.append(guard)
         elif m == "subsurf":
             _smooth_data(me, 180.0)
             sd = o.modifiers.new("BPR_Subsurf", "SUBSURF")
@@ -356,8 +421,17 @@ def smooth(target=None, method="auto", plan=None, angle_deg=40.0, bevel_mm=0.4, 
         else:
             raise ValueError(f"unknown method {m}")
         applied[m] = applied.get(m, 0) + 1
+    # hosts of seated inlays: a fresh ANGLE bevel would round the pocket rims again
+    hosts = {}
+    for g in bpy.data.objects:
+        if g.get("bpr_inlay") and g["bpr_inlay"] in {o.name for o in objs}:
+            hosts.setdefault(g["bpr_inlay"], []).append(g)
+    if hosts:
+        import bpr_inlay
+        for hn, gl in hosts.items():
+            bpr_inlay.unbevel_pockets(bpy.data.objects[hn], gl)
     U.refresh()
-    out = dict(applied=applied, dissolved=dissolved[:20], guarded=guarded[:20],
+    out = dict(applied=applied, dissolved=dissolved[:20], guarded=guarded[:20], thin_parts=thin[:20],
                note="modifiers are named BPR_*; delete them to revert")
     if audit:
         a = shading_audit(objs)
@@ -632,7 +706,8 @@ def fix_shading(target=None, max_level=4, bevel_mm=0.4, angle_deg=40.0, **audit_
                 if o.modifiers.get("BPR_Bevel") is None:
                     # never more than 1/40 of the part's thinnest side (a 0.4 mm bevel would
                     # melt a 1 mm component); skip parts where that is below 20 µm
-                    w = min(bevel_mm, 1000.0 * min(o.dimensions) / 40.0)
+                    w = min(bevel_mm, BEVEL_THICKNESS_FRACTION * 1000.0 * min_thickness(o),
+                            1000.0 * min(o.dimensions) / 40.0)
                     if w < 0.02:
                         continue
                     _add_bevel(o, w, 3, angle_deg, "MITER_SHARP")

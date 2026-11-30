@@ -62,6 +62,13 @@ mesh. They combine well: modifier for the main edges, node for the rest.
   single organic part, not the whole product.
 - Apply modifiers (Ctrl+A) only before exporting or exploding geometry; for rendering keep them live.
 
+**Bevel thickness guard.** `smooth()` never adds a bevel wider than 25 % of the part's thinnest
+wall (`min_thickness`: smallest bbox side or the 10th percentile of inward ray lengths). A
+0.4 mm bevel on a 0.2 mm logo glyph folds its faces over at sharp corners — black wedges with no
+vertex explosion, so the extent guard does not see it. Below 0.02 mm a planar extrusion (plate,
+glyph, label) gets flat shading with sharp edges, anything else Weighted Normal without a
+bevel; `thin_parts` in the report lists them. Inlay glyphs are handled by `bpr_inlay`.
+
 ## Shading audit and fix loop (`shading_audit`, `fix_shading`)
 
 Shade Smooth changes how light and texture read on every surface: the shading normal is

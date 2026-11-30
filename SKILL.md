@@ -72,7 +72,8 @@ checklist at the end. Ask the user only what the scene can't tell you (marked **
 | 3 | Identify front | `bpr_camera.orientation_sheet(path)` → look → `bpr_camera.set_front("+Y")` | **ASK** if ambiguous |
 | 4a | PCB | `bpr_pcb.classify()` → `bpr_mesh.repair()` → `bpr_normals.fix_normals()` → **4a′** → `bpr_mesh.smooth()` → `assign_materials()` → `fix_layer_stack()` → `add_solder()` → `organize()` → **4c** → **4d** | `add_solder()` makes smooth mounds with a Subdivision modifier (look at one joint in a macro preview); `references/pcb.md` |
 | 4a′ | **Merged parts** | `bpr_parts.find_merged()` → `preview(obj, path)` per candidate → `split_metal(obj, hint=…, finish=…)` / `split_all(exclude=[…])` | connectors exported as one mesh/one colour (pins, SMD feet, hold-down tabs, shells fused into the housing): split by shape into `<name>_METAL` (contacts, `finish`) and `<name>_TABS` (stamped sheet: hold-down tabs, side brackets, tin); run after repair + normals; the halves are re-audited for normals after the split; **look at the red/grey previews from both sides** (`preview(..., view=…)`: pins usually exit on one side), use the user's context ("H2 é pin header", "contatos estanhados") for `hint`/`finish`, **ASK** when a part is ambiguous; `references/pcb.md` |
-| 4b | Enclosure | `bpr_import.name_parts()` → `separate_coplanar()` → `bpr_materials.assign_from_source_names(objs, process=…)` → **4c** → **4d** | `references/materials.md`; **ASK** moulded vs printed, colours/finishes; show the part-name table and rename what the heuristics got wrong |
+| 4b | Enclosure | `bpr_import.name_parts()` → **4b′** → `separate_coplanar()` → `bpr_materials.assign_from_source_names(objs, process=…)` → **4c** → **4d** | `references/materials.md`; **ASK** moulded vs printed, colours/finishes; show the part-name table and rename what the heuristics got wrong |
+| 4b′ | **Inlays** | `bpr_inlay.find_inlays()` → `fix_inlays()` → `inlay_report()` | glyph bodies (logo, text) seated in a host pocket — multi-colour prints, `INLAY_*` parts: after repair/normals, before any coplanar fix; seats every glyph front 10 µm in front of the host face, grows it over the pocket's chords, rebuilds its walls, strips its bevel and keeps the host's bevel off the pocket rims; tagged glyphs are skipped by `separate_coplanar`/`bpr_zfight`; **report `inlay_report()["ok"]`** and look at a macro render; `references/pcb.md` (*Inlays*) |
 | 4c | **Coplanar validation** | loop `r = bpr_zfight.resolve()` until `r["clean"]` or not `r["more"]`, then `bpr_zfight.scan()` | mandatory after any layer/coplanar fix: exact scan for visible overlaps that remain (silk corners, shared outline edges, pad vs pour, sub-bodies) + automatic stagger/shrink + targeted pass; **report the final scan**; survivors → `check_camera(at_mm)` + macro preview + manual fix; `references/pcb.md` |
 | 4d | **Shade Smooth pass** | `bpr_mesh.ensure_smooth()` | mandatory after 4c and again after any later geometry edit (`split_metal`, re-`add_solder`, imported parts): every mesh body gets smooth shading with sharp edges by angle (40°), Subdivision cages fully smooth, CAD parts a `BPR_WeightedNormal`, then the same audit + fix loop as 2e (report `smoothed` and `shading.failing_after`); skips `STUDIO_*`/`CAM_*` and objects tagged `bpr_keep_flat`; `references/mesh.md` |
 | 5 | Camera | `bpr_camera.create("hero_34", aspect="4:5", projection="perspective")` | main scene's shot; perspective is the default (it is what real cameras do); **ASK**/offer `projection="orthographic"` for technical, spec-sheet or exploded-diagram output (`"iso"` shot = true isometric); `references/camera.md` |
@@ -205,6 +206,12 @@ Florence enclosures default to injection-moulded VDI 30; use FDM when asked.
   overlaps *inside* a layer (silk segments crossing at outline corners, two outlines sharing an
   edge, pad vs pour) survive that and show as black dots/lines — `bpr_zfight` finds them
   exactly, fixes them and re-validates. Never declare the model clean without a clean `scan()`.
+- **Inlays treated as coplanar conflicts** (logo/text bodies filling a host pocket) → black
+  wedges, a dark ragged outline, glyphs at different heights. A host-sized bevel folds a 0.2 mm
+  glyph (`smooth()` now caps every bevel at 25 % of the part's thinnest wall), the two
+  outlines are tessellated independently, the host bevel rounds the pocket rim, and depth
+  translations separate the glyphs. `bpr_inlay.fix_inlays` handles all four; `bpr_zfight`
+  leaves seated glyphs alone.
 - **Merged component bodies** (pins, feet and tabs fused into a connector housing with one
   colour) → black or white "plastic" pins. `bpr_parts` finds them by shape (bars incl. bent
   L-leads, bent sheet, repeated blades, loose pin shells), previews the split, moves contacts
@@ -257,7 +264,8 @@ skill creates is prefixed (`STUDIO_`, `CAM_`, `PCB_`, `CMP_`, `SRC_`) and groupe
 ## Tests
 
 `tests/run_tests.py` — synthetic regression tests (bevel guard, shading audit/fix, False Color
-bands vs pixels, product mask/region, new_shot copy, rim variants and instance light linking).
+bands vs pixels, product mask/region, new_shot copy, rim variants and instance light linking,
+inlay seating and the bevel thickness guard, library duplicates).
 Run `blender -b --factory-startup --python tests/run_tests.py` after changing a module.
 
 ## Reference files
@@ -265,6 +273,7 @@ Run `blender -b --factory-startup --python tests/run_tests.py` after changing a 
 - `scripts/bpr_reference.py` — reference-image analysis, recipe and compare sheet (see above).
 - `scripts/bpr_zfight.py` — coplanar-overlap scan, automatic repair loop, conflict camera.
 - `scripts/bpr_parts.py` — split merged component bodies into plastic and metal parts.
+- `scripts/bpr_inlay.py` — inlay detection, seating and verification (also `bpr_parts.find_inlays/fix_inlays`).
 - `scripts/bpr_scene.py` — shot scenes: one scene per view with the standard setup.
 - `references/visual-language.md` — Alex's 200-image reference library distilled: categories,
   lighting/camera/CMF patterns, which preset reproduces which images (IDs).

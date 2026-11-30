@@ -151,9 +151,15 @@ def _ccw(t):
 # ----------------------------------------------------------------- scan
 
 def _targets(target):
-    """Product meshes only: the studio backdrop/floor and helper objects are never scanned."""
+    """Product meshes only: the studio backdrop/floor and helper objects are never scanned.
+
+    Seated inlay glyphs (bpr_inlay tag, set by bpr_inlay.fix_inlays) are left out: a generic
+    coplanar repair translates each glyph along depth on its own (on Florence four glyphs ended
+    15 µm proud and four 2.3 µm sunk). Their front plane, outline and host rim are handled and
+    verified by bpr_inlay (fix_inlays / inlay_report)."""
     return [o for o in U.resolve_objects(target)
-            if o.type == "MESH" and not o.name.startswith(("STUDIO_", "CAM_", "BPR_DIAG"))]
+            if o.type == "MESH" and not o.name.startswith(("STUDIO_", "CAM_", "BPR_DIAG"))
+            and not o.get("bpr_inlay")]
 
 
 def _gather(objs, weld_um):

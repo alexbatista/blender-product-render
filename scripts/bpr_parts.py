@@ -542,3 +542,13 @@ def preview(obj, path, hint="auto", faces=None, size=600, samples=16, view=(1, -
         bpy.data.scenes.remove(sc)
     return U.report(path=path, **rep)
 
+
+# Inlays (glyph seated in a host pocket) live in bpr_inlay; exposed here as well.
+def find_inlays(*a, **kw):
+    import bpr_inlay
+    return bpr_inlay.find_inlays(*a, **kw)
+
+
+def fix_inlays(*a, **kw):
+    import bpr_inlay
+    return bpr_inlay.fix_inlays(*a, **kw)

@@ -165,8 +165,32 @@ Z.scan()                            # must report clean: True
 - If `remaining` is not empty (`stalled: True`), aim `Z.check_camera(item["at_mm"])` at each one,
   render a macro preview, and fix by hand (move or shrink that piece by a few µm).
 
-For any other product with coplanar artefacts (labels, decals, duplicated bodies, inlays)
+For any other product with coplanar artefacts (labels, decals, duplicated bodies)
 `bpr_import.separate_coplanar` does the coarse lift and the same `bpr_zfight` loop validates it.
+
+### Inlays are not a z-fight case
+
+An inlay is a glyph body (logo, text) filling a pocket of the same depth in a host body,
+flush with the host face — multi-colour prints. Treating each glyph/host pair as a generic
+coplanar conflict breaks it: `resolve()` and `separate_coplanar` translate every glyph along
+depth on its own (Florence's front sleeve: four glyphs 15 µm proud, four 2.3 µm sunk, so
+the outlines read differently), and the real problems are not coplanarity at all:
+
+| Symptom (macro) | Cause | Fix in `bpr_inlay.fix_inlays` |
+|---|---|---|
+| black wedges at sharp glyph corners | host's 0.4 mm bevel on a 0.2 mm glyph: faces fold over | bevel removed from the glyph, flat shading; `smooth()` never bevels > 25 % of a part's thickness |
+| sliver of dark pocket wall along the outline; coplanar walls flicker | glyph and pocket outlines tessellated independently (chords 15–45 µm apart; long chords on curves) | outline subdivided (≤ 0.15 mm), grown per vertex by the measured gap + 10 µm (min 15 µm, mitred corners), walls rebuilt straight under the front |
+| soft dark ring around every glyph | host bevel (ANGLE) also rounds the pocket rim | host bevel → WEIGHT mode with the same edges minus the pocket rims, which become sharp |
+| glyphs at different heights | per-glyph depth translation | every glyph front on one plane exactly 10 µm in front of the host face |
+
+Run `find_inlays()` → `fix_inlays()` after repair/normals and before the z-fight loop; tagged
+glyphs (`bpr_inlay`) are skipped by `bpr_zfight` and `separate_coplanar`. Verify with
+`inlay_report()`: front = host face + 10 µm for every glyph (spread < 1 µm), and rays 40 µm
+outside each outline and 3 µm outside the grown outline hit only the host face (or the
+glyph's own front). Then a macro render (100 mm lens, distance ≈ 1.6 × glyph span) —
+set the check camera's `clip_start` ≤ 1 mm: the 0.1 m default clips the subject at macro
+distance, and an empty-looking frame is easy to misread as clean (so is a camera aimed with
+stale matrices: aim it from evaluated geometry).
 
 ## Solder
 
@@ -201,5 +225,6 @@ for the board itself; `macro` on the MCU/module with f/2.8–4 for hero details.
 | Mask looks black/flat | translucency path cut short | raise `transparent_max_bounces`, diffuse bounces ≥ 4 |
 | Stripes/black lines | coplanar faces | run `fix_layer_stack`, check `layer_levels` in inspect |
 | Black dots at silk corners, lines between adjacent outlines | overlaps inside one layer | `bpr_zfight.resolve()` loop, then `scan()` must be clean |
+| Logo/text with black wedges or a dark ragged outline | inlay treated as z-fight / bevelled | `bpr_inlay.fix_inlays()`, then `inlay_report()` (see *Inlays*) |
 | Solder floating/missing | pads joined before `add_solder`, or component not over pad | run order: classify → materials → fix → solder → organize |
 | Everything 100× too big | units not converted | `bpr_inspect` unit guess; pass `unit="cm"` explicitly |
