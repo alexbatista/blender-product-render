@@ -47,8 +47,20 @@ tuned for their background: `pcb_clean` (light) ↔ `pcb_hero` (dark) for boards
 levitate, flatlay_topdown, window_gobo, macro_detail) map to `dark_rim` under the dark theme.
 Changing only `bg=` keeps the lighting of the other theme (grey floor on black, a dim product
 on white), which is why the preset is swapped instead; `build()` reports `preset_swapped`.
-For both versions of the same shot, build one scene per theme with `new_shot` and
-`studio_kw={"theme": …}` (Alex keeps light ones as `<shot>_claro`).
+The theme belongs to each scene: every shot owns its backdrop material
+(`STUDIO_backdrop_<shot>`), so a light scene is always on a light sweep and a dark scene on a
+dark one. Shot scenes are named with the theme: `SHOT_<name>_light` / `SHOT_<name>_dark`
+(older `_claro`/`_escuro` names are replaced when the theme is set). For both versions of the
+same shot make a twin: `new_shot("hero_light", source="camera", camera="CAM_hero",
+copy_from="SHOT_hero_dark", theme="light")`.
+
+Changing a scene's theme: `set_theme("dark", scene="SHOT_hero_light")` rebuilds that scene's
+studio with the dark counterpart (lights, exposure and backdrop; camera kept) and renames it
+`SHOT_hero_dark` (kept as it is when a twin already has that name); `rebuild=False` only
+repaints its backdrop (`recolor_backdrop`). `scene="all"` applies to every shot and becomes
+the default for new ones. `scene_theme(sc)` reads a scene's theme (stored tag, else name
+suffix, else preset family) — use it on older files where all shots shared one backdrop
+material (the last build repainted every scene's backdrop).
 
 ## Tuning recipes (after the first preview)
 

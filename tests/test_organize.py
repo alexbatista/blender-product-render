@@ -210,3 +210,61 @@ def test_dof_policy():
     assert r["dof"]["on"] is False
     r = C.create("top_down", dof=True)
     assert r["dof"]["on"] is True
+
+
+def _studio_scene():
+    import bpr_camera as C
+    import bpr_normalize as N
+    _boxes("Box", bpy.context.scene.collection, [((0, 0, 10), (40, 30, 20))], _mat("ABS_(White)", (0.9,) * 3))
+    N.run(kind="product")
+    C.create("hero_34")
+
+
+def _backdrop(sc):
+    cyc = next(o for o in sc.objects if o.name.startswith("STUDIO_cyc"))
+    m = cyc.data.materials[0]
+    p = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    return m, sum(p.inputs["Base Color"].default_value[:3]) / 3
+
+
+def test_each_theme_scene_keeps_its_own_backdrop_and_name():
+    import bpr_scene as SC
+    import bpr_studio as S
+    _studio_scene()
+    main = bpy.context.scene
+    S.build("pcb_hero", rim_refine=None)
+    d = SC.new_shot("hero", shot="hero_34", copy_from=main.name, theme="dark", studio_kw={"rim_refine": None})
+    l = SC.new_shot("hero_light", shot="hero_34", copy_from=main.name, theme="light", studio_kw={"rim_refine": None})
+    assert d["scene"] == "SHOT_hero_dark" and l["scene"] == "SHOT_hero_light", (d["scene"], l["scene"])
+    sd, sl = bpy.data.scenes[d["scene"]], bpy.data.scenes[l["scene"]]
+    (md, vd), (ml, vl) = _backdrop(sd), _backdrop(sl)
+    assert md is not ml and vd < 0.05 < 0.4 < vl, (md.name, vd, ml.name, vl)
+    # switching the dark shot to light: backdrop and name follow, the other shot is untouched
+    r = S.set_theme("light", scene=sd, rebuild=False)
+    # SHOT_hero_light already exists (the twin), so this scene keeps its name
+    assert r["scenes"][0]["renamed_to"] == "SHOT_hero_dark", r
+    assert _backdrop(sd)[1] > 0.4 and _backdrop(sl)[0] is ml
+    r = S.set_theme("dark", scene=sd)            # full rebuild with the dark counterpart
+    assert r["scenes"][0]["preset"] == "pcb_hero" and _backdrop(sd)[1] < 0.05 and sd.name.endswith("_dark")
+    assert S.themed_scene_name("SHOT_bb_iso_claro", "light") == "SHOT_bb_iso_light"
+    assert S.themed_scene_name("SHOT_bb_iso", "dark") == "SHOT_bb_iso_dark"
+
+
+def test_vdi_grades_cover_the_full_scale():
+    import bpr_materials as M
+    import bpr_library as L
+    prev = -1
+    for g in range(0, 46):
+        ra, rough, crater = M.vdi_params(f"vdi{g}")
+        assert abs(ra / (0.1 * 10 ** (g / 20)) - 1) < 0.02 and rough > prev, (g, ra, rough)
+        prev = rough
+    assert abs(M.vdi_params("vdi30")[0] - 3.15) < 1e-9          # calibrated plaque kept
+    m = M.plastic("T_vdi21", "#EDEDEA", finish="vdi21")
+    assert m.name == "T_vdi21"
+    keys = {row[0] for row in L._spec()}
+    for g in M.VDI_STANDARD:
+        assert f"enc:abs_white_vdi{g}" in keys and f"enc:abs_black_vdi{g}" in keys, g
+    r = L.extend(previews=False, keys=["enc:abs_white_vdi15", "enc:abs_black_vdi42"])
+    assert sorted(r["added"]) == ["ABS Black VDI42", "ABS White VDI15"] and not r["errors"], r
+    assert bpy.data.materials["ABS White VDI15"]["bpr_key"] == "enc:abs_white_vdi15"
+    assert not L.extend(previews=False, keys=["enc:abs_white_vdi15"])["added"]     # nothing twice

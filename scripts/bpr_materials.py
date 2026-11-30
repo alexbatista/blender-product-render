@@ -27,6 +27,39 @@ VDI = {
     "vdi36": (6.30, 0.62, 130e-6), "vdi39": (9.00, 0.66, 160e-6), "vdi42": (12.5, 0.70, 200e-6),
     "vdi45": (18.0, 0.74, 260e-6), "bead_blast": (2.0, 0.46, 45e-6),
 }
+# The 12 standard VDI 3400 plaques (mould-maker sample cards) run 12..45 in steps of 3; the
+# grade itself is defined for every integer 0..45 by Ra = 0.1 µm · 10^(VDI/20) (VDI = 20·log10
+# of Ra in units of 0.1 µm, so +6 VDI doubles Ra). Grades not in the table above are
+# interpolated in log(Ra) between the calibrated rows; below VDI 12 (SPI A3..C1, near-polished
+# EDM) the roughness falls toward a 0.18 floor at VDI 0.
+VDI_STANDARD = tuple(range(12, 46, 3))
+_VDI_FLOOR = (0.10, 0.18, 18e-6)          # VDI 0: Ra 0.1 µm
+
+
+def vdi_ra(grade):
+    """Ra (µm) of a VDI 3400 grade 0..45."""
+    return 0.1 * 10 ** (grade / 20.0)
+
+
+def vdi_params(finish):
+    """(Ra µm, roughness, crater size m) for 'polished'/'glossy'/'satin'/'bead_blast' or any
+    'vdiN' with N in 0..45 (e.g. 'vdi21', 'vdi3')."""
+    if finish in VDI:
+        return VDI[finish]
+    if isinstance(finish, str) and finish.lower().startswith("vdi") and finish[3:].isdigit():
+        n = int(finish[3:])
+        if not 0 <= n <= 45:
+            raise ValueError(f"VDI 3400 grades run 0..45, got {finish!r}")
+        import math
+        rows = [_VDI_FLOOR] + sorted((v for k, v in VDI.items() if k.startswith("vdi")), key=lambda r: r[0])
+        ra = vdi_ra(n)
+        xs = [math.log(r[0]) for r in rows]
+        x = min(max(math.log(ra), xs[0]), xs[-1])
+        for (x0, r0), (x1, r1) in zip(zip(xs, rows), zip(xs[1:], rows[1:])):
+            if x0 <= x <= x1:
+                t = (x - x0) / (x1 - x0) if x1 > x0 else 0.0
+                return (ra, r0[1] + t * (r1[1] - r0[1]), r0[2] + t * (r1[2] - r0[2]))
+    raise ValueError(f"unknown plastic finish {finish!r}: use polished/glossy/satin/bead_blast or vdi0..vdi45")
 
 # Linear-RGB F0 (specular colour) of common metals.
 METAL_F0 = {
@@ -100,13 +133,14 @@ def _finish(nt, bsdf, out, bump=None, bevel_mm=0.0):
 
 def plastic(name, color, finish="vdi30", sss=None, speckle=None, speckle_color="#3A3A3A",
             bevel_mm=0.3, coat=0.0):
-    """Injection-moulded plastic. finish: polished/glossy/satin/bead_blast/vdi12..vdi45.
+    """Injection-moulded plastic. finish: polished/glossy/satin/bead_blast or any VDI 3400
+    grade vdi0..vdi45 (standard plaques 12, 15, ... 45; see vdi_params).
 
     speckle: None or density 0..1 for recycled/terrazzo flecks (refs: OWIE, Nothing-style
     speckled shells). sss defaults higher for light colours: real ABS/PC scatters a little light,
     which softens the terminator and is a large part of why white plastic looks expensive.
     """
-    ra, rough, grain = VDI[finish]
+    ra, rough, grain = vdi_params(finish)
     col = _color(color)
     h, s, v = U.linear_to_hsv(col)
     if sss is None:

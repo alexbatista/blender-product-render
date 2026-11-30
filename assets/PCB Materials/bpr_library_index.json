@@ -1,6 +1,6 @@
 {
  "id": "bpr-pcb-materials",
- "version": "2026.11.29.2",
+ "version": "2026.11.30.1",
  "blend": "PCB Materials.blend",
  "materials": {
   "enc:abs_black_glossy": {
@@ -13,6 +13,70 @@
     "injection"
    ],
    "family": "plastic:glossy",
+   "color": [
+    0.0075,
+    0.0075,
+    0.0075
+   ]
+  },
+  "enc:abs_black_vdi12": {
+   "name": "ABS Black VDI12",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "abs",
+    "black",
+    "vdi12",
+    "injection"
+   ],
+   "family": "plastic:vdi12",
+   "color": [
+    0.0075,
+    0.0075,
+    0.0075
+   ]
+  },
+  "enc:abs_black_vdi15": {
+   "name": "ABS Black VDI15",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "abs",
+    "black",
+    "vdi15",
+    "injection"
+   ],
+   "family": "plastic:vdi15",
+   "color": [
+    0.0075,
+    0.0075,
+    0.0075
+   ]
+  },
+  "enc:abs_black_vdi18": {
+   "name": "ABS Black VDI18",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "abs",
+    "black",
+    "vdi18",
+    "injection"
+   ],
+   "family": "plastic:vdi18",
+   "color": [
+    0.0075,
+    0.0075,
+    0.0075
+   ]
+  },
+  "enc:abs_black_vdi21": {
+   "name": "ABS Black VDI21",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "abs",
+    "black",
+    "vdi21",
+    "injection"
+   ],
+   "family": "plastic:vdi21",
    "color": [
     0.0075,
     0.0075,
@@ -35,6 +99,22 @@
     0.0075
    ]
   },
+  "enc:abs_black_vdi27": {
+   "name": "ABS Black VDI27",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "abs",
+    "black",
+    "vdi27",
+    "injection"
+   ],
+   "family": "plastic:vdi27",
+   "color": [
+    0.0075,
+    0.0075,
+    0.0075
+   ]
+  },
   "enc:abs_black_vdi30": {
    "name": "ABS Black VDI30",
    "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
@@ -51,6 +131,22 @@
     0.0075
    ]
   },
+  "enc:abs_black_vdi33": {
+   "name": "ABS Black VDI33",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "abs",
+    "black",
+    "vdi33",
+    "injection"
+   ],
+   "family": "plastic:vdi33",
+   "color": [
+    0.0075,
+    0.0075,
+    0.0075
+   ]
+  },
   "enc:abs_black_vdi36": {
    "name": "ABS Black VDI36",
    "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
@@ -61,6 +157,54 @@
     "injection"
    ],
    "family": "plastic:vdi36",
+   "color": [
+    0.0075,
+    0.0075,
+    0.0075
+   ]
+  },
+  "enc:abs_black_vdi39": {
+   "name": "ABS Black VDI39",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "abs",
+    "black",
+    "vdi39",
+    "injection"
+   ],
+   "family": "plastic:vdi39",
+   "color": [
+    0.0075,
+    0.0075,
+    0.0075
+   ]
+  },
+  "enc:abs_black_vdi42": {
+   "name": "ABS Black VDI42",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "abs",
+    "black",
+    "vdi42",
+    "injection"
+   ],
+   "family": "plastic:vdi42",
+   "color": [
+    0.0075,
+    0.0075,
+    0.0075
+   ]
+  },
+  "enc:abs_black_vdi45": {
+   "name": "ABS Black VDI45",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "abs",
+    "black",
+    "vdi45",
+    "injection"
+   ],
+   "family": "plastic:vdi45",
    "color": [
     0.0075,
     0.0075,
@@ -239,6 +383,54 @@
     0.82279
    ]
   },
+  "enc:abs_white_vdi15": {
+   "name": "ABS White VDI15",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "abs",
+    "white",
+    "vdi15",
+    "injection"
+   ],
+   "family": "plastic:vdi15",
+   "color": [
+    0.84687,
+    0.84687,
+    0.82279
+   ]
+  },
+  "enc:abs_white_vdi18": {
+   "name": "ABS White VDI18",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "abs",
+    "white",
+    "vdi18",
+    "injection"
+   ],
+   "family": "plastic:vdi18",
+   "color": [
+    0.84687,
+    0.84687,
+    0.82279
+   ]
+  },
+  "enc:abs_white_vdi21": {
+   "name": "ABS White VDI21",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "abs",
+    "white",
+    "vdi21",
+    "injection"
+   ],
+   "family": "plastic:vdi21",
+   "color": [
+    0.84687,
+    0.84687,
+    0.82279
+   ]
+  },
   "enc:abs_white_vdi24": {
    "name": "ABS White VDI24",
    "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
@@ -249,6 +441,22 @@
     "injection"
    ],
    "family": "plastic:vdi24",
+   "color": [
+    0.84687,
+    0.84687,
+    0.82279
+   ]
+  },
+  "enc:abs_white_vdi27": {
+   "name": "ABS White VDI27",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "abs",
+    "white",
+    "vdi27",
+    "injection"
+   ],
+   "family": "plastic:vdi27",
    "color": [
     0.84687,
     0.84687,
@@ -269,6 +477,22 @@
     0.95294
    ]
   },
+  "enc:abs_white_vdi33": {
+   "name": "ABS White VDI33",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "abs",
+    "white",
+    "vdi33",
+    "injection"
+   ],
+   "family": "plastic:vdi33",
+   "color": [
+    0.84687,
+    0.84687,
+    0.82279
+   ]
+  },
   "enc:abs_white_vdi36": {
    "name": "ABS White VDI36",
    "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
@@ -279,6 +503,38 @@
     "injection"
    ],
    "family": "plastic:vdi36",
+   "color": [
+    0.84687,
+    0.84687,
+    0.82279
+   ]
+  },
+  "enc:abs_white_vdi39": {
+   "name": "ABS White VDI39",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "abs",
+    "white",
+    "vdi39",
+    "injection"
+   ],
+   "family": "plastic:vdi39",
+   "color": [
+    0.84687,
+    0.84687,
+    0.82279
+   ]
+  },
+  "enc:abs_white_vdi42": {
+   "name": "ABS White VDI42",
+   "catalog": "Enclosure/Injection Plastics (ABS, PC, ASA)",
+   "tags": [
+    "abs",
+    "white",
+    "vdi42",
+    "injection"
+   ],
+   "family": "plastic:vdi42",
    "color": [
     0.84687,
     0.84687,

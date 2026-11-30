@@ -104,8 +104,9 @@ def _copy_settings(src, dst):
         except Exception:
             pass
     dst.display_settings.display_device = src.display_settings.display_device
-    if src.get("bpr_theme"):
-        dst["bpr_theme"] = src["bpr_theme"]      # the background theme follows every new shot
+    for k in ("bpr_theme", "bpr_theme_default"):
+        if src.get(k):
+            dst[k] = src[k]                       # the background theme follows every new shot
 
 
 def _camera_from_view(name):
@@ -153,8 +154,15 @@ def _camera_copy(src_name, name):
 
 
 def new_shot(name, source="preset", shot="hero_34", preset=None, reference=None, camera=None,
-             projection=None, aspect=None, copy_from=None, studio_kw=None, **cam_kw):
-    """Create SHOT_<name> with the standard setup (module docstring) and make it active."""
+             projection=None, aspect=None, copy_from=None, studio_kw=None, theme=None, **cam_kw):
+    """Create SHOT_<name> with the standard setup (module docstring) and make it active.
+
+    theme: 'light' | 'dark' for this shot (default: the source scene's theme). The scene is
+    named SHOT_<name>_light / SHOT_<name>_dark once its studio is built; a twin of an existing
+    shot in the other theme: new_shot("hero_light", source="camera", camera="CAM_hero",
+    copy_from="SHOT_hero_dark", theme="light")."""
+    if theme:
+        studio_kw = dict(studio_kw or {}, theme=theme)
     import bpr_camera as C
     import bpr_studio as S
     import bpr_render as R
@@ -174,6 +182,8 @@ def new_shot(name, source="preset", shot="hero_34", preset=None, reference=None,
         sc.collection.objects.link(o)
     changed = copy_layer_states(src, sc)
     _copy_settings(src, sc)
+    if theme:
+        sc["bpr_theme"] = theme
     try:
         new_size = U.check_product_size(U.bbox_info(U.product_objects(sc), sc), reference_max_dim=ref_size)
     except RuntimeError:
@@ -213,6 +223,7 @@ def new_shot(name, source="preset", shot="hero_34", preset=None, reference=None,
     for c in sc.collection.children:
         if c not in colls:
             c["bpr_role"] = "setup"      # this shot's camera/rig/backdrop: never product elsewhere
+    rep["scene"] = sc.name               # build() may have added the _light/_dark suffix
     rep["next"] = ("bpr_render.exposure_check(path) to check the lighting (False Color); "
                    "do not start the final render until the user asks")
     return U.report(**rep)

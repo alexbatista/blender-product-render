@@ -165,14 +165,119 @@ THEME_PRESET = {
 }
 
 
-def set_theme(theme):
-    """Store the user's background choice ('light' | 'dark') on every scene; build() and
-    bpr_scene.new_shot() follow it from then on."""
+THEME_SUFFIX = {"light": "_light", "dark": "_dark"}
+_OLD_SUFFIXES = ("_light", "_dark", "_claro", "_escuro", "_clara", "_escura")
+
+
+def _preset_theme(preset):
+    """'light' | 'dark' for a preset, from its backdrop luminance (None for derived backdrops)."""
+    bg = PRESETS.get(preset, {}).get("bg")
+    if not bg:
+        return "light" if preset else None
+    r, g, b = U.hex_to_linear(bg)[:3]
+    return "dark" if 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.18 else "light"
+
+
+def scene_theme(scene=None):
+    """Theme of a scene: its stored bpr_theme, else its name suffix (_light/_claro/_dark/_escuro),
+    else the light/dark family of its studio preset."""
+    sc = scene or bpy.context.scene
+    t = sc.get("bpr_theme")
+    if t in THEMES:
+        return t
+    n = sc.name.lower()
+    if n.endswith(("_light", "_claro", "_clara")):
+        return "light"
+    if n.endswith(("_dark", "_escuro", "_escura")):
+        return "dark"
+    return _preset_theme(sc.get("bpr_preset"))
+
+
+def themed_scene_name(name, theme):
+    """Scene name with the theme suffix: SHOT_hero_claro -> SHOT_hero_light."""
+    base = name
+    for suf in _OLD_SUFFIXES:
+        if base.lower().endswith(suf):
+            base = base[: -len(suf)]
+            break
+    return base + THEME_SUFFIX[theme] if theme in THEME_SUFFIX else base
+
+
+def _rename_for_theme(sc, theme):
+    """Shot scenes (bpr_shot or SHOT_*) carry the theme in their name; the main scene keeps its."""
+    if not (sc.get("bpr_shot") or sc.name.startswith("SHOT_")):
+        return sc.name
+    new = themed_scene_name(sc.name, theme)
+    if new != sc.name:
+        other = bpy.data.scenes.get(new)
+        if other is not None and other is not sc:
+            return sc.name            # a twin already uses that name: keep this one as it is
+        sc.name = new
+    return sc.name
+
+
+def recolor_backdrop(scene=None, theme=None, preset=None):
+    """Give the scene's own backdrop the background of `preset` (default: the scene preset,
+    swapped for `theme`). Lights are not touched; use build()/set_theme(rebuild=True) for that."""
+    sc = scene or bpy.context.scene
+    theme = theme or scene_theme(sc)
+    preset = theme_preset(preset or sc.get("bpr_preset") or "soft_highkey", theme)
+    P = PRESETS[preset]
+    tag = U.shot_tag(sc)
+    cyc = next((o for o in sc.objects if o.name.startswith("STUDIO_cyc" + tag)
+                and (tag or o.name == "STUDIO_cyc" or o.name.startswith("STUDIO_cyc."))), None)
+    if cyc is None:
+        cyc = next((o for o in sc.objects if o.name.startswith("STUDIO_cyc")), None)
+    if cyc is None:
+        return {"scene": sc.name, "backdrop": None}
+    bgc = U.hex_to_linear(P["bg"]) if P["bg"] else derive_tone_bg(U.product_objects(sc))
+    glossy = any(m and m.node_tree and any(n.type == "BSDF_PRINCIPLED" and n.inputs["Roughness"].default_value < 0.2
+                                          for n in m.node_tree.nodes) for m in cyc.data.materials)
+    mat = _bg_material(bgc, P["floor_rough"], glossy=glossy, scene=sc)
+    if cyc.data.users > 1:
+        cyc.data = cyc.data.copy()
+    cyc.data.materials.clear()
+    cyc.data.materials.append(mat)
+    return {"scene": sc.name, "backdrop": cyc.name, "material": mat.name, "preset_bg": P["bg"]}
+
+
+def set_theme(theme, scene=None, rebuild=True, rename=True, **build_kw):
+    """Switch a scene to the 'light' (white) or 'dark' (black) background.
+
+    scene: a scene/name, a list of them, "all" (every shot scene; also becomes the default for
+    new shots), or None (the current scene). rebuild=True rebuilds that scene's studio with the
+    preset counterpart for the theme (pcb_hero <-> pcb_clean, dark_rim <-> soft_highkey): lights,
+    exposure and the backdrop follow. rebuild=False only recolours the scene's own backdrop.
+    rename=True gives shot scenes the suffix _light / _dark (old _claro/_escuro replaced).
+    The camera is kept either way."""
     if theme not in THEMES:
         raise ValueError(f"theme must be one of {THEMES}")
-    for sc in bpy.data.scenes:
+    if scene == "all":
+        scenes = [s for s in bpy.data.scenes if s.get("bpr_shot") or s.name.startswith("SHOT_")] or [bpy.context.scene]
+        for s in bpy.data.scenes:
+            s["bpr_theme_default"] = theme
+    elif scene is None:
+        scenes = [bpy.context.scene]
+    elif isinstance(scene, (list, tuple)):
+        scenes = [bpy.data.scenes[s] if isinstance(s, str) else s for s in scene]
+    else:
+        scenes = [bpy.data.scenes[scene] if isinstance(scene, str) else scene]
+    import bpr_scene as SC
+    out = []
+    for sc in scenes:
         sc["bpr_theme"] = theme
-    return U.report(theme=theme, scenes=len(bpy.data.scenes))
+        row = {"scene": sc.name}
+        has_rig = any(o.name.startswith("STUDIO_cyc") for o in sc.objects)
+        if rebuild and has_rig and sc.camera is not None:
+            with SC.scene_context(sc):
+                r = build(sc.get("bpr_preset") or "soft_highkey", theme=theme, **build_kw)
+            row.update(preset=r["preset"], preset_swapped=r.get("preset_swapped"))
+        else:
+            row.update(recolor_backdrop(sc, theme))
+        if rename:
+            row["renamed_to"] = _rename_for_theme(sc, theme)
+        out.append(row)
+    return U.report(theme=theme, scenes=out)
 
 
 def theme_preset(preset, theme):
@@ -223,8 +328,11 @@ def _cyc_mesh(width, depth, height, radius, segments=24):
     return me
 
 
-def _bg_material(color, rough, glossy=False):
-    mat, nt, out = U.new_material("STUDIO_backdrop")
+def _bg_material(color, rough, glossy=False, scene=None):
+    # One backdrop material per shot. A single shared "STUDIO_backdrop" is rebuilt in place by
+    # every build(), so the last scene built (e.g. a light variant) repaints the backdrop of
+    # all the others (its dark twin turns light grey).
+    mat, nt, out = U.new_material("STUDIO_backdrop" + U.shot_tag(scene))
     b = U.principled(nt, (200, 0), **{"Base Color": color, "Roughness": 0.12 if glossy else rough,
                                       "Specular IOR Level": 0.5 if glossy else 0.25})
     U.link(nt, b, 0, out, "Surface")
@@ -308,7 +416,7 @@ def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None,
     with the camera type (setup_rims); rim_refine "auto" also runs refine_persp_rim() when the
     camera is perspective (one small preview render).
     """
-    theme = theme or bpy.context.scene.get("bpr_theme")
+    theme = theme or bpy.context.scene.get("bpr_theme") or bpy.context.scene.get("bpr_theme_default")
     asked_preset = preset
     if theme:
         if theme not in THEMES:
@@ -456,6 +564,8 @@ def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None,
             except Exception as e:
                 rims["refine"] = {"error": str(e)[:200]}
     theme_info = {"theme": theme or "not chosen — ASK the user: light (white) or dark (black) background"}
+    if theme:
+        theme_info["scene"] = _rename_for_theme(bpy.context.scene, theme)
     if preset != asked_preset:
         theme_info["preset_swapped"] = f"{asked_preset} -> {preset} for the {theme} theme"
     return U.report(preset=preset, **theme_info, L_mm=L * 1000, lights=made, background=list(bgc[:3]),

@@ -112,6 +112,10 @@ The bundled copy is generated from a working library .blend (Alex keeps his at
    (users are remapped), applies `ceramic_body()` to `CERAMIC_KEYS` (MLCC bodies: matte,
    short-range subsurface — see materials.md; a project material taken as-is gets it too), rewrites `blender_assets.cats.txt` and the index, and renders a 256 px
    preview for every non-legacy asset on a 30 mm sphere (real scale). Keep a copy first.
+   To add only new `_spec()` entries without rebuilding the rest (project-tuned and hand-
+   adjusted assets untouched), run `L.extend()` instead of `L.build(...)`: it builds the keys
+   the open library lacks, renders their previews and rewrites the index (`keys=[…]` limits it).
+   The VDI plaques (white/black ABS, VDI 12…45 in steps of 3) were added this way.
 2. Re-bundle into the skill (compressed, preview-rig objects dropped, index with colour/tag
    metadata and a new version):
 

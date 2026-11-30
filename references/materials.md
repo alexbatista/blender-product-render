@@ -23,7 +23,7 @@ faces wound inward.
 
 | Function | Use | Key parameters |
 |---|---|---|
-| `plastic(name, color, finish)` | moulded ABS/PC/PP housings | `finish`: polished, glossy, satin, bead_blast, vdi12…vdi45; `speckle` 0–1 recycled/terrazzo flecks; `sss` auto by value |
+| `plastic(name, color, finish)` | moulded ABS/PC/PP housings | `finish`: polished, glossy, satin, bead_blast, any VDI 3400 grade vdi0…vdi45; `speckle` 0–1 recycled/terrazzo flecks; `sss` auto by value |
 | `soft_touch` | rubberised coatings | sheen + wide highlight |
 | `silicone` | straps, keypads, seals | SSS 3 mm |
 | `rubber` | feet, TPU bumpers | rough 0.8 |
@@ -38,13 +38,35 @@ faces wound inward.
 
 ### VDI 3400 mould textures
 
-| Grade | Ra (µm) | Roughness used | Crater size | Typical use |
-|---|---|---|---|---|
-| polished / glossy | <0.05 | 0.08 / 0.14 | — | piano-black trims, lenses |
-| satin, VDI 12–18 | 0.4–0.8 | 0.25–0.34 | 30–40 µm | consumer electronics "smooth matte" |
-| VDI 24–27 | 1.6–2.2 | 0.42–0.47 | 55–65 µm | most housings (IC packages too) |
-| VDI 30–33 | 3.2–4.5 | 0.52–0.57 | 80–100 µm | default matte enclosure |
-| VDI 36–45 | 6.3–18 | 0.62–0.74 | 130–260 µm | rugged/industrial, grips |
+VDI 3400 grades the spark-eroded (EDM) mould texture by its roughness: **Ra = 0.1 µm ·
+10^(VDI/20)** — the grade is 20·log10(Ra / 0.1 µm), like a dB scale, so every +6 grades
+doubles Ra. The norm runs from VDI 0 (Ra 0.10 µm) to VDI 45 (Ra 18 µm); mould makers ship
+the 12 standard plaques VDI 12, 15, 18 … 45 (Plastopia VDI 3400 chart,
+https://www.plastopialtd.com/vdi-3400/). `plastic(finish="vdiN")` accepts any N in 0–45:
+the plaques below are calibrated, other grades are interpolated in log(Ra)
+(`bpr_materials.vdi_params`). The library holds white and black ABS on every standard plaque.
+
+| VDI | Ra (µm) | Rz | SPI ≈ | Mold-Tech ≈ | Draft ABS/PC/PA (°) | Roughness used | Crater |
+|---|---|---|---|---|---|---|---|
+| 0–11 | 0.10–0.35 | — | A3–C1 | — | — | 0.18–0.27 | 18–29 µm |
+| 12 | 0.40 | 1.5 | C1 | — | 0.5 / 1.0 / 0 | 0.28 | 30 µm |
+| 15 | 0.56 | 2.4 | C2 | — | 0.5 / 1.0 / 0.5 | 0.31 | 35 µm |
+| 18 | 0.80 | 3.3 | D1 | K 9000G | 0.5 / 1.0 / 0.5 | 0.34 | 40 µm |
+| 21 | 1.12 | 4.7 | D2 | K 9070G | 0.5 / 1.0 / 0.5 | 0.38 | 47 µm |
+| 24 | 1.60 | 6.5 | D2 | K 7000G | 1.0 / 1.5 / 0.5 | 0.42 | 55 µm |
+| 27 | 2.24 | 10.5 | D2 | K 7050G | 1.5 / 2.0 / 1.0 | 0.47 | 65 µm |
+| 30 | 3.15 | 12.5 | D3 | K 5000G | 2.0 / 2.0 / 1.5 | 0.52 | 80 µm |
+| 33 | 4.50 | 17.5 | D3 | K 2400G | 2.5 / 3.0 / 2.0 | 0.57 | 100 µm |
+| 36 | 6.30 | 24 | D3 | MT 2260 | 3.0 / 4.0 / 2.5 | 0.62 | 130 µm |
+| 39 | 9.00 | 34 | D3 | MT 1055 | 4.0 / 5.0 / 3.0 | 0.66 | 160 µm |
+| 42 | 12.5 | 48 | D3 | MT 1013 | 5.0 / 6.0 / 4.0 | 0.70 | 200 µm |
+| 45 | 18.0 | 69 | D3 | — | 6.0 / 7.0 / 5.0 | 0.74 | 260 µm |
+
+Typical use: VDI 12–18 consumer "smooth matte"; 21–27 most housings (IC packages ≈ 24);
+30–33 the default matte enclosure (Florence: 30); 36–45 rugged/industrial and grip zones.
+Coarser grades need more draft (last-but-two column) — worth telling the user when a CAD
+part has little draft and asks for VDI 36+. polished / glossy (SPI A, Ra < 0.05 µm) remain
+separate finishes (roughness 0.08 / 0.14).
 
 Roughness is a perceptual mapping (highlight width under a softbox), grain is a Voronoi crater
 bump with distance ≈ 4·Ra. The texture only resolves in macro shots — at hero distance it shows

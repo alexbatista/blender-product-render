@@ -926,13 +926,18 @@ def _spec():
 
     # ===== Enclosure: injection plastics
     E = "Enclosure/Injection Plastics (ABS, PC, ASA)"
-    for fin in ("glossy", "vdi12", "vdi24", "vdi36", "vdi45"):
+    # White and black ABS on every standard VDI 3400 plaque (12, 15, ... 45: the mould-maker
+    # sample card), so a requested grade is matched exactly instead of by the ±6 tolerance.
+    plaques = ["glossy"] + [f"vdi{g}" for g in M.VDI_STANDARD]
+    for fin in plaques:
+        ra = f", Ra {M.vdi_params(fin)[0]:.2f} µm" if fin.startswith("vdi") else ""
         add(f"enc:abs_white_{fin}", f"ABS White {fin.upper() if fin.startswith('vdi') else fin.title()}", E,
-            ["abs", "white", fin, "injection"], f"Injection-moulded white ABS, VDI 3400 texture {fin}.",
+            ["abs", "white", fin, "injection"], f"Injection-moulded white ABS, VDI 3400 texture {fin}{ra}.",
             lambda t, f=fin: M.plastic(t, "#EDEDEA", finish=f))
-    for fin in ("glossy", "vdi24", "vdi30", "vdi36"):
+    for fin in plaques:
+        ra = f", Ra {M.vdi_params(fin)[0]:.2f} µm" if fin.startswith("vdi") else ""
         add(f"enc:abs_black_{fin}", f"ABS Black {fin.upper() if fin.startswith('vdi') else fin.title()}", E,
-            ["abs", "black", fin, "injection"], f"Injection-moulded black ABS, texture {fin}.",
+            ["abs", "black", fin, "injection"], f"Injection-moulded black ABS, VDI 3400 texture {fin}{ra}.",
             lambda t, f=fin: M.plastic(t, "#151515", finish=f))
     for key, name, hexc, fin in [
         ("enc:abs_lightgray_vdi30", "ABS Light Grey VDI30", "#C8C8C6", "vdi30"),
@@ -1224,6 +1229,45 @@ def _build(project_blend, previews, preview_dir):
         new_keys = [k for k in index if not k.startswith("legacy:")]
         report["previews"] = render_previews([bpy.data.materials[index[k]["name"]] for k in new_keys], preview_dir)
     return report
+
+
+def extend(previews=True, preview_dir=None, keys=None):
+    """Add to the open library .blend only the _spec() entries it does not have yet (new keys),
+    render their previews and rewrite the index. Existing assets — project-tuned ones and
+    hand adjustments included — are left untouched, unlike build(), which rebuilds the whole
+    procedural set. keys: restrict to these keys. The caller saves (or runs bundle())."""
+    import bpr_materials as M
+    have = set()
+    for m in bpy.data.materials:
+        if m.get("bpr_key"):
+            have.add(m["bpr_key"])
+            have.update(a.partition("|")[0] for a in m.get("bpr_aliases", []))
+    use_lib = M.USE_LIBRARY
+    M.USE_LIBRARY = False
+    added, errors = [], []
+    try:
+        for i, (key, name, cat, tags, desc, fn) in enumerate(_spec()):
+            if key in have or (keys and key not in keys):
+                continue
+            try:
+                m = fn(f"__bpr_new_{i}")
+                if bpy.data.materials.get(name) not in (None, m):
+                    errors.append(f"{key}: a material named {name!r} already exists")
+                    bpy.data.materials.remove(m)
+                    continue
+                m.name = name
+                _mark(m, key, cat, tags, desc)
+                added.append(m)
+            except Exception as e:
+                errors.append(f"{key}: {e!r}")
+    finally:
+        M.USE_LIBRARY = use_lib
+    rep = {"added": [m.name for m in added], "errors": errors}
+    if previews and added:
+        rep["previews"] = render_previews(added, preview_dir)
+    if bpy.data.filepath:
+        rep["index"] = reindex()
+    return rep
 
 
 def render_previews(mats, out_dir=None, size=256, samples=64, exposure=-2.4):
