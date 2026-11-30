@@ -150,6 +150,38 @@ PRESETS = {
 }
 
 
+# Background theme: chosen once by the user (light = white sweep, dark = black sweep) and
+# kept on the scenes so every later shot and rebuild follows it.  A preset that belongs to
+# the other theme is swapped for its counterpart: the counterparts share camera-relative
+# placement but carry the light balance and exposure tuned for that background, which a
+# bare bg colour change would not (a high-key rig on black lifts the floor to grey; a
+# low-key rig on white leaves the product underexposed).
+THEMES = ("light", "dark")
+THEME_PRESET = {
+    "light": {"pcb_hero": "pcb_clean", "dark_rim": "soft_highkey"},
+    "dark": {"pcb_clean": "pcb_hero", "soft_highkey": "dark_rim", "tone_on_tone": "dark_rim",
+             "levitate": "dark_rim", "flatlay_topdown": "dark_rim", "window_gobo": "dark_rim",
+             "macro_detail": "dark_rim"},
+}
+
+
+def set_theme(theme):
+    """Store the user's background choice ('light' | 'dark') on every scene; build() and
+    bpr_scene.new_shot() follow it from then on."""
+    if theme not in THEMES:
+        raise ValueError(f"theme must be one of {THEMES}")
+    for sc in bpy.data.scenes:
+        sc["bpr_theme"] = theme
+    return U.report(theme=theme, scenes=len(bpy.data.scenes))
+
+
+def theme_preset(preset, theme):
+    """The preset to use for `preset` under `theme` (unchanged when it already fits)."""
+    if theme not in THEMES:
+        return preset
+    return THEME_PRESET[theme].get(preset, preset)
+
+
 def list_presets():
     return {k: v["doc"] for k, v in PRESETS.items()}
 
@@ -255,8 +287,13 @@ def _ang(az1, el1, az2, el2):
 
 
 def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None, product_collection=None,
-          glare_guard=True, glare_cone=22.0, mirror=False, camera_rims=True, rim_refine="auto"):
+          glare_guard=True, glare_cone=22.0, mirror=False, camera_rims=True, rim_refine="auto", theme=None):
     """(Re)build the studio. floor: 'cyc' | 'glossy' | 'shadow_catcher' | 'none'.
+
+    theme: 'light' | 'dark' — the background the user chose (ask once, before the first
+    studio).  None uses the scene's stored theme (set_theme); the preset is swapped for its
+    counterpart when it belongs to the other theme (THEME_PRESET).  The report carries
+    `theme` and, when no theme was ever chosen, a reminder to ask.
 
     glare_guard: a light sitting in the camera's mirror direction about the product's flat top
     (azimuth +180°, same elevation) paints a white sheet of glare over every glossy flat surface —
@@ -271,6 +308,13 @@ def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None,
     with the camera type (setup_rims); rim_refine "auto" also runs refine_persp_rim() when the
     camera is perspective (one small preview render).
     """
+    theme = theme or bpy.context.scene.get("bpr_theme")
+    asked_preset = preset
+    if theme:
+        if theme not in THEMES:
+            raise ValueError(f"theme must be one of {THEMES}")
+        bpy.context.scene["bpr_theme"] = theme
+        preset = theme_preset(preset, theme)
     P = dict(PRESETS[preset])
     lights = P["lights"] if not isinstance(P["lights"], str) else PRESETS[P["lights"]]["lights"]
     objs = U.resolve_objects(target) if target else U.product_objects()
@@ -411,7 +455,10 @@ def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None,
                 rims["refine"] = refine_persp_rim()
             except Exception as e:
                 rims["refine"] = {"error": str(e)[:200]}
-    return U.report(preset=preset, L_mm=L * 1000, lights=made, background=list(bgc[:3]),
+    theme_info = {"theme": theme or "not chosen — ASK the user: light (white) or dark (black) background"}
+    if preset != asked_preset:
+        theme_info["preset_swapped"] = f"{asked_preset} -> {preset} for the {theme} theme"
+    return U.report(preset=preset, **theme_info, L_mm=L * 1000, lights=made, background=list(bgc[:3]),
                     parked_old_lights=[o.name for o in old], glare_guard_moved=guarded,
                     camera_azimuth=cam_az, rims=rims, doc=P["doc"])
 

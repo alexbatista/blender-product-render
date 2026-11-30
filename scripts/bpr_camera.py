@@ -44,6 +44,25 @@ FRONTS = {"-Y": -90.0, "+Y": 90.0, "-X": 180.0, "+X": 0.0}
 # field. Long perspective lenses (135 mm+) are the photographic middle ground.
 DEFAULT_PROJECTION = "perspective"
 
+# Depth of field policy.  Plan views — straight top, bottom, front, back or side, the
+# angles used for datasheets, manuals and assembly docs — are read as drawings: every
+# part must be sharp, so they get no DOF.  Angled ("artistic") shots get DOF by default,
+# and the report reminds the user so they can turn it off or change the f-stop.
+DOC_SHOTS = ("front", "side_profile", "top_down")
+PLAN_TOL_DEG = 8.0
+
+
+def is_documentation_view(shot=None, az=None, el=None, ortho=False):
+    """True for plan views (orthographic, or perspective within PLAN_TOL_DEG of a
+    top/bottom/front/back/side direction)."""
+    if ortho or shot in DOC_SHOTS:
+        return True
+    if el is not None and abs(abs(el) - 90) <= PLAN_TOL_DEG:
+        return True                                         # top / bottom
+    if el is not None and az is not None and abs(el) <= PLAN_TOL_DEG + 7:
+        return min(abs(((az - k) + 180) % 360 - 180) for k in (0, 90, 180, 270)) <= PLAN_TOL_DEG
+    return False
+
 
 def front_azimuth():
     """World azimuth (deg) of the product's front normal; stored on PRODUCT_ROOT['bpr_front']."""
@@ -122,7 +141,7 @@ def _fit_ortho(cam, objs, margin):
 
 
 def create(shot="hero_34", target=None, name=None, lens=None, fstop=None, az=None, el=None,
-           roll=None, margin=None, aspect="4:5", focus=None, shift=(0.0, 0.0), dof=True, make_active=True,
+           roll=None, margin=None, aspect="4:5", focus=None, shift=(0.0, 0.0), dof=None, make_active=True,
            projection=None):
     """Create/replace a camera for `shot`, framed on `target` (default: all product meshes).
 
@@ -131,6 +150,9 @@ def create(shot="hero_34", target=None, name=None, lens=None, fstop=None, az=Non
     off-centre compositions that keep perspective (negative space on one side).
     projection: "perspective" (default, like a real camera) or "orthographic" (technical,
     parallel projection; framed via ortho_scale, no depth of field).
+    dof: None = policy (off for documentation/plan views, on for angled shots, see
+    is_documentation_view); True/False forces it.  The report's `dof` entry says which
+    and, when DOF is on, carries a reminder to pass on to the user.
     """
     projection = (projection or DEFAULT_PROJECTION).lower()
     if projection not in ("perspective", "orthographic", "persp", "ortho"):
@@ -144,6 +166,10 @@ def create(shot="hero_34", target=None, name=None, lens=None, fstop=None, az=Non
     roll = r0 if roll is None else roll
     margin = m0 if margin is None else margin
     set_aspect(aspect)
+    doc_view = is_documentation_view(shot, az, el, ortho)
+    dof_auto = dof is None
+    if dof_auto:
+        dof = not doc_view
     objs = U.resolve_objects(target) if target else U.product_objects()
     U.refresh()
     info = U.bbox_info(objs)
@@ -240,7 +266,17 @@ def create(shot="hero_34", target=None, name=None, lens=None, fstop=None, az=Non
         bpy.context.scene.camera = cam
     U.refresh()
     dist = (cam.location - c).length
-    return U.report(camera=cam.name, projection="orthographic" if ortho else "perspective",
+    if ortho:
+        dof_rep = {"on": False, "why": "orthographic camera (Cycles ignores DOF)"}
+    elif cd.dof.use_dof:
+        dof_rep = {"on": True, "fstop": fstop,
+                   "why": "angled shot" if dof_auto else "requested",
+                   "reminder": f"Depth of field is ON (f/{fstop:g}, focus on {'the focus point' if focus is not None else 'the product centre'}). "
+                               "Tell the user and offer to turn it off (dof=False) or change the f-stop."}
+    else:
+        dof_rep = {"on": False, "why": "documentation view (top/bottom/front/back/side)" if (dof_auto and doc_view)
+                   else "requested"}
+    return U.report(camera=cam.name, dof=dof_rep, projection="orthographic" if ortho else "perspective",
                     ortho_scale_mm=(cd.ortho_scale * 1000 if ortho else None),
                     lens_mm=None if ortho else lens, fstop=None if ortho else fstop,
                     distance_mm=dist * 1000, az=az, el=el,

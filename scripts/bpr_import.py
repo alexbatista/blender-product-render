@@ -136,6 +136,9 @@ def name_parts(target, keep_existing=False):
     for rank, o in enumerate(order):
         if keep_existing and not o.name.startswith(("Case", "Body", "Mesh", "Object")):
             continue
+        if o.get("bpr_part"):
+            continue          # named by bpr_organize: its names are finer than these
+
         mname = (o.active_material.name.lower() if o.active_material else "")
         s = sorted(infos[o]["size"])
         flat = s[0] < 0.15 * s[2]

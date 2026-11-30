@@ -49,6 +49,15 @@ gentle falloff on the far corner (looks photographic). Macro at 120 mm, 0.15 m, 
 place the focus empty exactly on the feature (`focus="<object>"` or a world point) and
 consider `rack_focus` for animation.
 
+**When DOF is used (`create(dof=None)`, the default).** Plan views — straight top, bottom,
+front, back or side, within 8° of the axis (`is_documentation_view`) — are documentation:
+datasheets, manuals and assembly guides read them like drawings, so every part must be sharp
+and they get no DOF (orthographic cameras never have it in Cycles). Angled shots (hero 3/4,
+high 3/4, low, macro, dutch) are photographs and get DOF at the shot's f-stop, focused on
+the product centre (macro: on the near edge). The report always has a `dof` entry; when it
+says `on`, tell the user (`dof.reminder`) and offer `dof=False` or another f-stop.
+`dof=True/False` overrides the policy for a single camera.
+
 ## Composition rules from the references
 
 - Portrait 4:5 by default; 1:1 for grids; 16:9 for film/animation; 9:16 for reels.

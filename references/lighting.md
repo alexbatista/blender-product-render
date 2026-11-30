@@ -37,6 +37,19 @@
 
 Kelvin 6500 is neutral in Blender's light temperature; use 4300–5000 for warm, 7000–8000 cool.
 
+## Background theme (light or dark)
+
+Ask once, before the first studio: white (light) or black (dark) background. Store it with
+`bpr_studio.set_theme("light"|"dark")`; `build()` and every `bpr_scene.new_shot()` follow it.
+Presets come in pairs with the same camera-relative layout but light balance and exposure
+tuned for their background: `pcb_clean` (light) ↔ `pcb_hero` (dark) for boards,
+`soft_highkey` (light) ↔ `dark_rim` (dark) for enclosures; light-only presets (tone_on_tone,
+levitate, flatlay_topdown, window_gobo, macro_detail) map to `dark_rim` under the dark theme.
+Changing only `bg=` keeps the lighting of the other theme (grey floor on black, a dim product
+on white), which is why the preset is swapped instead; `build()` reports `preset_swapped`.
+For both versions of the same shot, build one scene per theme with `new_shot` and
+`studio_kw={"theme": …}` (Alex keeps light ones as `<shot>_claro`).
+
 ## Tuning recipes (after the first preview)
 
 Alex's taste (review 1): high-key must not look washed out — keep a clear light/shadow side on the product and a backdrop that falls off toward the frame corners. When in doubt, reduce fill before raising exposure.

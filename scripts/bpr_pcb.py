@@ -73,6 +73,21 @@ def classify(target=None):
     """Tag objects with bpr_class / bpr_side / bpr_family. Changes no geometry or names."""
     U.refresh()
     objs = [o for o in U.resolve_objects(target) if o.type == "MESH"]
+    # Objects placed by bpr_organize already carry class and side measured along the
+    # board's own normal (boards inside a product are often vertical, where the
+    # world-Z test below would split them wrongly); keep those and only fill gaps.
+    done = [o for o in objs if o.get("bpr_board") and o.get("bpr_class")]
+    objs = [o for o in objs if o not in done]
+    for o in done:
+        if o["bpr_class"] == "COMPONENT" and "bpr_family" not in o:
+            mat = o.active_material
+            o["bpr_family"] = M.classify_component_color(U.material_base_color(mat), mat.name) if mat else "colored_plastic"
+    if not objs:
+        counts = {}
+        for o in done:
+            key = f'{o["bpr_class"]}_{o.get("bpr_side", "T")}'
+            counts[key] = counts.get(key, 0) + 1
+        return U.report(counts=counts, organized=len(done), note="tags from bpr_organize kept")
     for o in objs:
         o["bpr_class"] = _class_of(o)
     core = [o for o in objs if o["bpr_class"] in ("CORE", "MASK")] or objs
@@ -102,7 +117,7 @@ def classify(target=None):
         counts[key] = counts.get(key, 0) + 1
     bpy.context.scene["bpr_board_zmid"] = z_mid
     return U.report(counts=counts, board_size_mm=[x * 1000 for x in binfo["size"]],
-                    component_material_families=fam_table)
+                    component_material_families=fam_table, organized_kept=len(done))
 
 
 # ----------------------------------------------------------------- PCB materials
@@ -297,6 +312,25 @@ def assign_materials(target=None, finish="ENIG", mask="green", mask_finish="glos
         elif cls == "COMPONENT":
             fam = o.get("bpr_family", "colored_plastic")
             if fam == "keep":
+                continue
+            if len(o.material_slots) > 1:
+                # A part joined from several bodies (bpr_organize): body, terminations,
+                # pins and lens each keep their slot, so each slot gets the material of
+                # its own family instead of one material for the whole part.
+                from bpr_organize import _family
+                for slot in o.material_slots:
+                    src = slot.material
+                    if src is None or src.get("bpr_family") or src.get("bpr_key", "").startswith("cmp:"):
+                        continue          # already a finished component material
+                    if U.material_has_image(src):
+                        continue
+                    f = _family(src)
+                    key = (f, src.name if f == "colored_plastic" else "")
+                    if key not in comp_cache:
+                        comp_cache[key] = M.component_material(f, U.material_base_color(src))
+                    if comp_cache[key] is not None:
+                        slot.material = comp_cache[key]
+                stats[cls] = stats.get(cls, 0) + 1
                 continue
             src = o.active_material
             key = (fam, src.name if fam == "colored_plastic" and src else "")
@@ -611,6 +645,11 @@ def organize(target=None, join=True, product_name="PCB"):
     """
     U.refresh()
     objs = [o for o in U.resolve_objects(target) if o.type == "MESH" and o.get("bpr_class")]
+    skipped = [o for o in objs if o.get("bpr_board")]
+    objs = [o for o in objs if not o.get("bpr_board")]
+    if not objs:
+        return U.report(joined={}, skipped=len(skipped),
+                        note="already organised by bpr_organize: names and collections kept")
     root_coll = U.ensure_collection(product_name)
     groups = {}
     for o in objs:
@@ -635,7 +674,8 @@ def organize(target=None, join=True, product_name="PCB"):
         else:
             for i, o in enumerate(lst):
                 o.name = f"{name}_{i:03d}" if len(lst) > 1 else name
-    return U.report(joined=joined, collections=[c.name for c in root_coll.children_recursive])
+    return U.report(joined=joined, collections=[c.name for c in root_coll.children_recursive],
+                    skipped=len(skipped))
 
 
 # ------------------------------------------------------------------ material library

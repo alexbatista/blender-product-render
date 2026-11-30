@@ -104,6 +104,8 @@ def _copy_settings(src, dst):
         except Exception:
             pass
     dst.display_settings.display_device = src.display_settings.display_device
+    if src.get("bpr_theme"):
+        dst["bpr_theme"] = src["bpr_theme"]      # the background theme follows every new shot
 
 
 def _camera_from_view(name):
