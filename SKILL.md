@@ -270,7 +270,8 @@ skill creates is prefixed (`STUDIO_`, `CAM_`, `PCB_`, `CMP_`, `SRC_`) and groupe
 
 `tests/run_tests.py` — synthetic regression tests (bevel guard, shading audit/fix, False Color
 bands vs pixels, product mask/region, new_shot copy, rim variants and instance light linking,
-inlay seating and the bevel thickness guard, library duplicates).
+inlay seating and the bevel thickness guard, library duplicates, organising a raw import,
+background theme swap, DOF policy).
 Run `blender -b --factory-startup --python tests/run_tests.py` after changing a module.
 
 ## Reference files
@@ -280,6 +281,8 @@ Run `blender -b --factory-startup --python tests/run_tests.py` after changing a 
 - `scripts/bpr_parts.py` — split merged component bodies into plastic and metal parts.
 - `scripts/bpr_inlay.py` — inlay detection, seating and verification (also `bpr_parts.find_inlays/fix_inlays`).
 - `scripts/bpr_scene.py` — shot scenes: one scene per view with the standard setup.
+- `scripts/bpr_organize.py` + `references/organize.md` — stage 2a: name and structure a raw
+  import (boards, layers, components by category, enclosure zones), accuracy and limits.
 - `references/visual-language.md` — Alex's 200-image reference library distilled: categories,
   lighting/camera/CMF patterns, which preset reproduces which images (IDs).
 - `references/mesh.md` — mesh-quality checks, repair, modifier toolbox (Bevel, Weighted Normal,
