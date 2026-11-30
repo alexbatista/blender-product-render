@@ -91,7 +91,7 @@ organised (the user's own tree, or a previous 2a) skips 2a: run it only on raw i
 
 ### Material library (PCB Materials) — primary source for shading
 
-The skill ships a Blender asset library (`assets/PCB Materials/`, 158 materials: masks,
+The skill ships a Blender asset library (`assets/PCB Materials/`, 174 materials: masks,
 finishes, silk, substrates, component bodies/metals, enclosure plastics, FDM/SLA, clear and
 frosted, elastomers, metals, inks). It is the **first** source of every material, so all
 renders share one look; a material is built from scratch only when no library material is
