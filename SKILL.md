@@ -250,7 +250,7 @@ standard plaque (12, 15 … 45) — offer the grade when the user names a textur
 - **Lights left over from the import** at the old scale swamp the rig; `build()` parks them.
 - **Razor CAD edges** → render looks like CAD. Library shaders include a Bevel node (0.2–0.5 mm).
 - **`matrix_world` is stale after Python edits** → wrong bboxes. Call `bpr_util.refresh()`.
-- Blender 5.x API changes (slotted actions, `use_nodes`, AgX look names): see
+- Blender 5.x API changes (slotted actions, `use_nodes`, AgX look names, compositor node groups): see
   `references/blender5-notes.md`.
 
 ## Verification checklist (look at every preview)
@@ -304,7 +304,7 @@ Run `blender -b --factory-startup --python tests/run_tests.py` after changing a 
 - `references/camera.md` — lenses, shot list, DOF, composition, aspect ratios.
 - `references/animation.md` — shot grammar, timing/easing, recipes for every bpr_anim function,
   video references.
-- `references/render.md` — Cycles settings, AgX looks, denoise, output formats, background jobs.
+- `references/render.md` — Cycles settings, AgX looks, denoise, compositor finish, output formats, background jobs.
 - `references/blender5-notes.md` — API gotchas verified on 5.2 LTS.
 - `references/material-library.md` — the bundled PCB Materials library: install, keys,
   catalogues, adequacy rules, rebuild and re-bundle
