@@ -29,3 +29,15 @@
   Blender for tests; CPU rendering only in containers.
 - Blender 5.3 (Nov 2026) adds Gaussian-splat import/rendering and Material Lighting nodes; the
   scripts don't depend on them.
+
+## Compositor (5.x)
+
+- The compositor is a node group: `ng = bpy.data.node_groups.new(name, "CompositorNodeTree")`,
+  `scene.compositing_node_group = ng`. `scene.node_tree` / `scene.use_nodes` are gone, and so are
+  `CompositorNodeComposite` (output = a Group Output with an Image socket created through
+  `ng.interface.new_socket(...)`) and `CompositorNodeMixRGB` (use `ShaderNodeMix` with
+  `data_type="RGBA"`; its Factor/A/B sockets exist several times, pick the enabled ones).
+- Node settings are input sockets now: Glare `Type` ("Bloom", "Fog Glow", "Streaks", …),
+  `Quality`, `Threshold`, `Strength`, `Size`; Filter `Type` ("Box Sharpen", …); Lens
+  Distortion `Dispersion`. Set `inputs[...].default_value`.
+- Render Layers shows a pass output (e.g. "Emission") only after `view_layer.use_pass_emit = True`.

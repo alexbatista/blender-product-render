@@ -398,12 +398,14 @@ def exposure_check(path, scale=40, samples=32, false_color=True, scene=None):
         raise ValueError("exposure_check measures the False Color image; keep false_color=True")
     r, vs, im = sc.render, sc.view_settings, sc.render.image_settings
     keep = dict(pct=r.resolution_percentage, spp=sc.cycles.samples, fmt=im.file_format,
-                depth=im.color_depth, mode=im.color_mode, vt=vs.view_transform, look=vs.look)
+                depth=im.color_depth, mode=im.color_mode, vt=vs.view_transform, look=vs.look,
+                comp=r.use_compositing)
     view_path = os.path.splitext(path)[0] + "_view.png"
     t = time.time()
     try:
         r.resolution_percentage = min(scale, keep["pct"])
         sc.cycles.samples = min(samples, keep["spp"])
+        r.use_compositing = False      # measure the light, not the compositor finish (glow, vignette)
         with bpy.context.temp_override(scene=sc, view_layer=sc.view_layers[0]):
             bpy.ops.render.render(scene=sc.name)
         rr = bpy.data.images["Render Result"]
@@ -426,6 +428,7 @@ def exposure_check(path, scale=40, samples=32, false_color=True, scene=None):
             mask, mask_src = _rect_mask(sc, h, w), f"bbox ({str(e)[:80]})"
     finally:
         r.resolution_percentage, sc.cycles.samples = keep["pct"], keep["spp"]
+        r.use_compositing = keep["comp"]
         im.file_format, im.color_depth, im.color_mode = keep["fmt"], keep["depth"], keep["mode"]
     if mask.shape != labels.shape:
         raise RuntimeError(f"mask {mask.shape} and image {labels.shape} differ")

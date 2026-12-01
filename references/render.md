@@ -24,6 +24,36 @@ high-key), Medium High/High (dark presets), Punchy (social). Prefer adjusting **
 pushing light energies when the whole frame is off. Khronos PBR Neutral reproduces sRGB
 material colours more literally (useful for colour-accurate CMF approval renders).
 
+## Compositor finish (`bpr_compositor`)
+
+The last stage before the final render (and before animation renders): each shot scene gets
+its own graph `BPR_COMP_<shot>` (Blender 5.x: `scene.compositing_node_group`; there is no
+Composite node any more — the Group Output is the result). The compositor works on scene-linear
+pixels before AgX, so the finish never changes the look-dev exposure.
+
+| Look | LED glow (Emission pass) | Star streaks | Highlight sparkle | Vignette | Chromatic aberration | Sharpen | Use |
+|---|---|---|---|---|---|---|---|
+| `doc` | 0.6 × bloom, size 0.35 | — | — | — | — | — | top/bottom/front/back/side, orthographic: datasheets, manuals |
+| `clean` | 1.0 × bloom, size 0.5 | — | — | 0.10 | — | 0.04 | default for hero/detail shots |
+| `vivid` | 1.4 × bloom, size 0.6 | 0.2 (4 streaks, 45°) | 0.25 fog glow above white | 0.18 | 0.004 | 0.06 | dark/dramatic shots, lit-product heroes |
+
+`setup(look="auto")` picks `doc` for cameras bpr_camera tagged as documentation views (and every
+orthographic camera), `clean` otherwise. Overrides: `led_glare="bloom"|"star"|"off"`,
+`led_strength`, `vignette`, `dispersion`, `sharpen`, `sparkle`.
+
+- **Why the Emission pass**: glow belongs to light sources. Thresholding the beauty pass blooms
+  white plastic, the softbox reflections and a high-key backdrop. The Emission pass holds only
+  directly visible emitters, so a lit LED, a backlit display or an emissive light pipe glows
+  and nothing else does. LEDs that are off (no emission) get no glow — light them with a
+  `cmp:led_on_*` material first if the shot wants them on.
+- **On light backdrops** the additive glow reads less (it is added to an already bright
+  image); raise `led_strength` (1.5–2) rather than the emission itself, which only clips the
+  LED dot to a larger white blob.
+- **Check it**: `compare(path)` renders once with and once without the compositor and saves a
+  side-by-side sheet; look at it at delivery size. `exposure_check()` always renders with
+  compositing off (it measures the lighting).
+- `remove()` restores the plain render; `status()` reports the scene's look.
+
 ## Output
 
 - Stills: PNG 16-bit RGB (RGBA with `transparent=True` + shadow catcher for compositing).

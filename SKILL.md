@@ -81,6 +81,7 @@ checklist at the end. Ask the user only what the scene can't tell you (marked **
 | 6 | Studio | **ASK** light or dark background (once, before the first studio) → `bpr_studio.set_theme("light"\|"dark")` → `bpr_studio.build("soft_highkey")` | the theme is per scene and new shots inherit it; a preset of the other theme is swapped for its counterpart (`pcb_hero`↔`pcb_clean`, `dark_rim`↔`soft_highkey`; report `preset_swapped`); each shot has its own backdrop material, so light scenes sit on a light sweep and dark scenes on a dark one; shot scenes are named `SHOT_<name>_light` / `SHOT_<name>_dark`; when the user switches a scene's theme use `set_theme(theme, scene=…)` (rebuilds that scene's lights + backdrop and renames it; `rebuild=False` only repaints the backdrop); a report saying `theme: not chosen` means you skipped the question; after the camera (lights are placed camera-relative; size-aware glare guard); every rim gets an ortho and a perspective variant switched by drivers on `scene.camera.data.type` (the perspective one skips the solder-mask plates; `refine_persp_rim` gives parts that still clip their own orbited rim); "make it perspective/ortho" = change `cam.data.type` only; `references/lighting.md` |
 | 6b | **More shots** | `bpr_scene.new_shot(name, source=…)` | **every** additional view — preset, reference image, the user's current viewport, an existing camera, a screenshot — becomes its own scene `SHOT_<name>` with the full standard setup (shared product, own camera/rig/backdrop/world, preview render settings); never re-aim an existing shot; see *Shot scenes* below |
 | 7 | Look-dev loop | `bpr_render.exposure_check(path, scene=sc)` + `bpr_studio.veil_check(r["view"], scene=sc)` | per scene (any scene, not just the window one): bands are read from the False Color image Blender wrote, per region (product silhouette from a mask render, its left/centre/right thirds, background); red/white on the product = glare, black/blue = crushed; on glossy PCBs in perspective also compare `veil_check` before/after a lighting change (the veil stays lime/yellow); tweak with `scale_lights(f, role)`, exposure, materials; `references/lighting.md` |
+| 7b | **Compositor** | `bpr_compositor.setup_all()` (or `setup(scene, look=…)`) → `compare(path)` → look | after look-dev, before animation and finals: per-scene graph `BPR_COMP_<shot>`; lit LEDs/displays glow from the **Emission pass** (nothing else blooms); `look="auto"` = `doc` for documentation cameras (no vignette/aberration/sharpen, small LED glow) and `clean` for hero shots (glow + 10 % vignette + light sharpen); offer `vivid` (LED star streaks, highlight sparkle, chromatic aberration) for dark/dramatic shots; tell the user what was added and show the `compare` sheet; re-run after recreating a camera; `references/render.md` (*Compositor finish*) |
 | 8 | Animation | `bpr_anim.*` | `references/animation.md` |
 | 9 | Final | **ASK first** → `bpr_render.render_shots(dir, confirmed=True)` / `background(out, confirmed=True)` | the final render **never starts on its own**: when the setup is done, summarise the scenes and ask whether to render now (all shots / some / not now). Without a yes, save the .blend and stop; `background()`/`render_shots()` refuse to run without `confirmed=True`; `references/render.md` |
 
@@ -243,6 +244,9 @@ standard plaque (12, 15 … 45) — offer the grade when the user names a textur
   finals (it restores the view transform).
 - **Area-light Spread concentrates power** in Cycles (75° ≈ 4×, 45° ≈ 6.6× on-axis). The rig
   compensates (`SPREAD_GAIN`); remember it when adding lights by hand.
+- **LEDs that look like flat stickers** → a lit emitter renders as a small clipped dot; more
+  emission only makes the dot bigger. The glow is a lens/sensor effect: `bpr_compositor` adds
+  it from the Emission pass (stage 7b).
 - **Lights left over from the import** at the old scale swamp the rig; `build()` parks them.
 - **Razor CAD edges** → render looks like CAD. Library shaders include a Bevel node (0.2–0.5 mm).
 - **`matrix_world` is stale after Python edits** → wrong bboxes. Call `bpr_util.refresh()`.
@@ -262,7 +266,9 @@ standard plaque (12, 15 … 45) — offer the grade when the user names a textur
    gold pads, solder bright and smooth (no ridges or points), no flat facet bands on curved bodies, connector pins/feet/tabs metallic (not housing-coloured), plastic
    texture visible only up close.
 4. Framing: product fills ~60–75 % of the frame (hero) with breathing room; focus where intended.
-5. Matches the chosen reference category (compare side by side if the user gave references).
+5. Compositor (7b): lit LEDs glow softly without blooming the plastic around them; vignette
+   not visible as a ring; documentation shots stay clean.
+6. Matches the chosen reference category (compare side by side if the user gave references).
 
 Report what you changed and show the preview. At the end, list the scenes and **ask whether to
 render now** — never start the final render without that answer. Keep the user's scene organised: everything the
@@ -273,7 +279,7 @@ skill creates is prefixed (`STUDIO_`, `CAM_`, `PCB_`, `CMP_`, `SRC_`) and groupe
 `tests/run_tests.py` — synthetic regression tests (bevel guard, shading audit/fix, False Color
 bands vs pixels, product mask/region, new_shot copy, rim variants and instance light linking,
 inlay seating and the bevel thickness guard, library duplicates, organising a raw import,
-background theme swap and per-scene backdrops, VDI grades, DOF policy).
+background theme swap and per-scene backdrops, VDI grades, DOF policy, compositor graphs).
 Run `blender -b --factory-startup --python tests/run_tests.py` after changing a module.
 
 ## Reference files
@@ -283,6 +289,7 @@ Run `blender -b --factory-startup --python tests/run_tests.py` after changing a 
 - `scripts/bpr_parts.py` — split merged component bodies into plastic and metal parts.
 - `scripts/bpr_inlay.py` — inlay detection, seating and verification (also `bpr_parts.find_inlays/fix_inlays`).
 - `scripts/bpr_scene.py` — shot scenes: one scene per view with the standard setup.
+- `scripts/bpr_compositor.py` — stage 7b: per-scene compositor finish (LED glow, vignette, lens).
 - `scripts/bpr_organize.py` + `references/organize.md` — stage 2a: name and structure a raw
   import (boards, layers, components by category, enclosure zones), accuracy and limits.
 - `references/visual-language.md` — Alex's 200-image reference library distilled: categories,

@@ -262,6 +262,7 @@ def create(shot="hero_34", target=None, name=None, lens=None, fstop=None, az=Non
         cd.dof.aperture_blades = 7
     else:
         cd.dof.use_dof = False
+    cd["bpr_doc_view"] = bool(doc_view)      # read by bpr_compositor (look "auto" -> "doc")
     if make_active:
         bpy.context.scene.camera = cam
     U.refresh()
