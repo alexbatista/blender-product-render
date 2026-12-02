@@ -1,6 +1,6 @@
 # Reference index
 
-Numbers (#N) used across this skill → item folder in Alex's Eagle library
+Numbers (#N) used across this skill → item folder in the bundled reference library
 `OneDrive/Renders/BLENDER/Referencias para Skill/Claude Skill References.library/images/<ID>.info/`.
 Board = the Pinterest board/folder name the image came from.
 

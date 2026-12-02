@@ -10,7 +10,7 @@
 Why one scene per shot: the product (geometry, materials, fixes) is shared, but camera, light
 rig, backdrop, world and colour management are per shot. Editing the lights of the iso view must
 not move the hero view's key, and every shot must be renderable on its own (bpr_render.
-render_shots renders them as separate background jobs). A request for a new view — from a
+render_shots renders them in a queue, one scene at a time). A request for a new view — from a
 preset, a reference image, a screenshot of the viewport or the current camera position — always
 goes through new_shot(); never re-aim the camera of an existing shot for it.
 
@@ -25,7 +25,9 @@ Standard setup of a shot scene (`SHOT_<name>`, scene["bpr_shot"] = name):
       "view"      the live 3D viewport (needs the Blender UI): position, rotation, lens /
                   ortho scale. A *screenshot* of the viewport has no numbers in it: use
                   "reference" with the screenshot, or ask the user to keep that view open.
-      "camera"    copy of an existing camera object (position, lens, DOF, projection)
+      "camera"    copy of an existing camera object (position, lens, DOF, projection) — only a
+                  camera the skill made, or the user's own when they explicitly ask for it
+                  (stage 0b removes the file's cameras by default)
  4. Studio: bpr_studio.build(preset) — preset defaults to the source scene's preset; the rig,
     backdrop and world are this scene's own (STUDIO_RIG_<name>, STUDIO_cyc_<name>).
  5. Report: run bpr_render.exposure_check() next; do not render until the user says so.
@@ -220,6 +222,11 @@ def new_shot(name, source="preset", shot="hero_34", preset=None, reference=None,
         else:
             raise ValueError("source must be 'preset', 'reference', 'view' or 'camera'")
         rep["render"] = R.configure("preview")
+        cam = sc.camera
+        if cam and cam.data.type == "PERSP" and cam.data.lens < 70 and source in ("camera", "view"):
+            rep["lens_warning"] = (f"{cam.data.lens:.0f} mm: product photography uses 70-135 mm; a short lens close "
+                                   "to a glossy product mirrors the bright sweep (milky, desaturated veil) and "
+                                   "distorts proportions. Suggest a longer lens from further away (same framing).")
     for c in sc.collection.children:
         if c not in colls:
             c["bpr_role"] = "setup"      # this shot's camera/rig/backdrop: never product elsewhere

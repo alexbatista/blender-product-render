@@ -74,7 +74,7 @@ same, so colour cannot separate them; metal-only chips are inductors), leads (th
 below the body height, body clearly shorter than the footprint = SOT/SOD), a metal lid over a
 rectangular footprint (crystal), the contact pitch (pins clustered into columns/rows: 2.54 mm
 header, 2.0/1.27/1.25/1.0 mm connectors, <= 0.55 mm FPC) and size (>= 9 mm flat = module).
-Measured on the SensorHub base board against Alex's hand-made tree: ~82 % of the matched parts
+Measured on the SensorHub base board against a hand-made tree: ~82 % of the matched parts
 in the right category; misses are sensors (MEMS microphone, humidity) and odd packages.
 
 Enclosure parts (everything that is not PCB): objects holding several disconnected shells are

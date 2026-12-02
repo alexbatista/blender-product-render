@@ -638,7 +638,7 @@ def assign_from_source_names(objects, overrides=None, process="injection", inlay
     table, cache = [], {}
     # Logo letters / icons (INLAY_* from bpr_import.name_parts, Inlay_NN from bpr_organize): CAD often gives them the
     # housing's metal; satin metal vanishes against white plastic under soft light, so default
-    # to dark ink (Alex's choice for Florence). inlay="source" keeps the CAD appearance.
+    # to dark ink (house default). inlay="source" keeps the CAD appearance.
     if inlay != "source":
         ink_hex = inlay if isinstance(inlay, str) and inlay.startswith("#") else "#2B2B2C"
         ink_mat = _lib_or_build(lambda: ink("SRC_inlay_ink", ink_hex), _color(ink_hex), 6.0,

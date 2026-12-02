@@ -61,7 +61,7 @@ exploded technical views if parts must stay crisp.
 
 ## Video references
 
-- Alex's library: `#10` (white knobs, LED indicator travel, top-down, soft high-key) and `#143`
+- Reference library: `#10` (white knobs, LED indicator travel, top-down, soft high-key) and `#143`
   (real-footage demo pacing, 1–2 s cuts).
 - Blender Guru — How to Create a Turntable Animation: https://www.blenderguru.com/posts/turntable-animation
 - CG Essentials — How to Create an Exploded View Animation in Blender (YouTube)

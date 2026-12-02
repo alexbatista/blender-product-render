@@ -1,7 +1,7 @@
-# Visual language — Alex's reference library distilled
+# Visual language — the bundled reference library distilled
 
-Source: 204 images + 2 videos Alex curated from Pinterest into an Eagle library
-(`Referencias para Skill/Claude Skill References.library`). Boards: *Case eletronics* (35),
+Source: 204 images + 2 videos curated from Pinterest into an Eagle library
+(an Eagle library kept with the skill's source). Boards: *Case eletronics* (35),
 *Mais ideias* (108), *Case Canon* (22), *Case Tury* (16), *Case Telit* (7), *Case florence* (8),
 *leManoosh* (4), misc (4). `#N` numbers map to item IDs in `ref-index.md`.
 
@@ -34,10 +34,10 @@ Low-key dark images exist but are the minority (~10 %).
 | Glossy floor (~3 %) | fading reflection under the product, frontal camera | any + `floor="glossy"` | `front` | #179 #194 #197 #203 |
 | Lifestyle / in-hand (~5 %) | hands, desk, shallow DOF — mostly photographs | not covered by a preset; suggest compositing or a set extension | — | #6 #25 #75 #98 #123 #143 #145 |
 
-The *Case florence* board (#148–#155: Epson ribbed projector, Xiaomi detectors) is the target
-look for the Florence enclosure: white/light-grey matte plastic, vertical ribs/flutes, embossed
-logo crops, very soft high-key light. Start Florence jobs with `soft_highkey` + `hero_34`,
-then `macro_detail` crops on the logo and LED window.
+The *Case florence* board (#148–#155: ribbed projector, smoke detectors) is the target look for
+white/light-grey ribbed enclosures: matte plastic, vertical ribs/flutes, embossed logo crops,
+very soft high-key light → `soft_highkey` + `hero_34`, then `macro_detail` crops on the logo
+and LED window.
 
 ## Lighting patterns observed
 

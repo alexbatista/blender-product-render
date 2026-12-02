@@ -17,7 +17,7 @@ faces split along every B-rep patch (duplicate vertices = hard seams), zero-area
 5. `bpr_mesh.shading_diagnostic(path)` — glossy MatCap Workbench render; look at it. Reflections
    must flow continuously across flat and curved faces (the "zebra" check). Then shade.
 
-Measured on Alex's files: the Florence case had 6 sliver-dominated bodies and one non-manifold
+Measured on test files: one enclosure had 6 sliver-dominated bodies and one non-manifold
 body; repair merged 122 vertices and removed 468 degenerate faces. With plain smooth shading the
 front face showed large triangular streaks; with Bevel + Weighted Normal it is clean. The PCB:
 1965 sliver-heavy objects, 224 with degenerate faces, 973 non-manifold, 53 with unwelded seams;
@@ -105,7 +105,7 @@ fails — not a fixed recipe, and not a remesh "just in case":
 3. Look at the MatCap `shading_diagnostic` of anything in `failing_after`; the usual remaining
    cause is coarse tessellation (export finer) or an open shell.
 
-Calibration on the Florence case body (8,020 faces, 99 % triangles, slivers 16 %):
+Calibration on a test enclosure body (8,020 faces, 99 % triangles, slivers 16 %):
 
 | State | Defect share | Visible in MatCap |
 |---|---|---|

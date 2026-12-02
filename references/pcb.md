@@ -24,7 +24,7 @@ under-mask copper material; exposed vias get the finish.
 
 ## Exporter quirks
 
-**Altium OBJ** (Alex's usual path): thousands of objects named `Via`, `Track`, `Arc`,
+**Altium OBJ** (common path): thousands of objects named `Via`, `Track`, `Arc`,
 `PolyRegion`, `Pad`, `TPn`, `FIDn`, `Net…`, `+VBUS`, `Silk`, `Core`, `Solder_Top/Bottom`
 (= mask planes, zero thickness), `ComponentBody` with flat colours `mat_19…mat_53`. Units are
 centimetres; the board arrives standing (thin axis Y) with the top side toward −Y. Component
@@ -65,7 +65,7 @@ when colours are ambiguous; override with `o["bpr_family"] = "metal_nickel"` bef
 
 ## Normals (run right after classify)
 
-Altium OBJ bodies arrive with inconsistent triangle winding (on the Florence board ~3.6k of
+Altium OBJ bodies arrive with inconsistent triangle winding (on a test board ~3.6k of
 4.6k objects, ~400k faces, including half of every core and pour). Cycles renders them, but the
 mask's Fresnel/translucency, FR4 SSS and solder gloss evaluate from the wrong side. Run
 `bpr_normals.fix_normals()` after `classify()` and `bpr_mesh.repair()`:
@@ -78,11 +78,11 @@ mask's Fresnel/translucency, FR4 SSS and solder gloss evaluate from the wrong si
 - Bodies the rays cannot decide — the zero-thickness mask and silk planes — fall back to the
   side tag (face away from the board) or, for closed shells, positive signed volume.
 - The old shell-only rule (signed volume / "away from the centre") left unwelded bodies
-  inverted: on Florence the Quectel shield had 5 865 of 6 486 faces inside-out, LEDs and chip
+  inverted: on a test board an RF module shield had 5 865 of 6 486 faces inside-out, LEDs and chip
   terminations were inverted, and 3.6 % of the faces seen from outside were back faces.
 - `fix_normals(verify=True)` (default) audits the result with a 6-direction ray grid
   (`audit_normals()`, ≈86 000 rays, ~2 s), re-runs objects above 2 % back faces with denser
-  sampling and returns the audit. Florence after the fix: 0.07 % back faces on parts, 0 % on
+  sampling and returns the audit. Test board after the fix: 0.07 % back faces on parts, 0 % on
   the plates; ~11 s for the whole board (4 655 objects, 1 M faces). Report the audit share.
 
 ## Merged component bodies (pins painted like the housing)
@@ -120,7 +120,7 @@ sheet to `<name>_TABS` — tin, or nickel when the sheet dominates (USB/SIM cage
 together and re-oriented only if that lowers the visible back faces (`fix_normals=True`).
 The wall thickness used for the rules ignores the winding of the opposite face, so pins whose
 sides arrive inverted are still recognised. Bends are fans of narrow patches; they chain
-pin legs together so an L-shaped SMD lead is one pin (the JST leads on Florence were missed
+pin legs together so an L-shaped SMD lead is one pin (the JST leads on a test board were missed
 before this).
 
 The metal goes into `<name>_METAL` (`bpr_class=COMPONENT`, metal `bpr_family`), so
@@ -157,7 +157,7 @@ Z.scan()                            # must report clean: True
 - Fixes are graph-coloured staggers of 1.7 µm along the face normal (2–4 heights), shrinks of
   4 µm for back-to-back contacts, and — if a few slivers ping-pong — one targeted shrink across
   the conflict plane. Everything stays far below the 8–12 µm layer gaps.
-- Florence: ~11 000 visible overlaps → 0 in 12 steps; the black corner dots and shared-edge
+- Test board: ~11 000 visible overlaps → 0 in 12 steps; the black corner dots and shared-edge
   lines on the silkscreen disappear (verified in macro renders).
 - Cost: one scan of a 1 M-triangle board takes ~20 s in a 2-core VM (much less on a
   workstation); each `resolve()` call stops near `time_budget_s` (30 s) and says `more: True`.
@@ -173,7 +173,7 @@ For any other product with coplanar artefacts (labels, decals, duplicated bodies
 An inlay is a glyph body (logo, text) filling a pocket of the same depth in a host body,
 flush with the host face — multi-colour prints. Treating each glyph/host pair as a generic
 coplanar conflict breaks it: `resolve()` and `separate_coplanar` translate every glyph along
-depth on its own (Florence's front sleeve: four glyphs 15 µm proud, four 2.3 µm sunk, so
+depth on its own (a test front sleeve: four glyphs 15 µm proud, four 2.3 µm sunk, so
 the outlines read differently), and the real problems are not coplanarity at all:
 
 | Symptom (macro) | Cause | Fix in `bpr_inlay.fix_inlays` |

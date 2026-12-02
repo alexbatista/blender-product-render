@@ -1,7 +1,7 @@
 """Studio environment + lighting presets, scaled to the product and placed relative to the camera.
 
     import bpr_studio as S
-    S.build("soft_highkey")                         # default look (most of Alex's references)
+    S.build("soft_highkey")                         # default look (most of the reference library)
     S.build("tone_on_tone", bg="#C9D6CF")           # backdrop matched to the product colour
     S.build("dark_rim", floor="glossy")
     S.list_presets()
@@ -57,7 +57,7 @@ PRESETS = {
     "soft_highkey": {
         "doc": "Bright seamless grey, huge overhead softbox, soft fill card, gentle rim. "
                "Refs #11 #15 #29 #45 #50 #55 #59 #64 #66 #70 #92 #183 #190.",
-        # v2 (Alex's review): more modelling — key swung further to the side and lower, fill
+        # v2 (review feedback): more modelling — key swung further to the side and lower, fill
         # halved, exposure down 0.5 EV with the backdrop wash narrowed so the sweep falls off
         # toward the frame edges instead of reading as a flat, washed-out field.
         "bg": "#E4E4E2", "floor_rough": 0.55, "world": 0.04, "look": "AgX - Medium High Contrast", "exposure": 1.1,
@@ -430,14 +430,14 @@ def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None,
     L = max(info["max_dim"], 1e-3)
     c = info["center"]
     coll = _clear_rig()
-    # lights authored for the old (pre-normalisation) scale would swamp the rig: park them
-    old = [o for o in bpy.context.scene.objects if o.type == "LIGHT" and o.name not in coll.objects]
+    # lights the skill did not make (the file's own, authored for another scale or purpose)
+    # swamp or tint the rig: remove them (bpr_cleanup.clean_slate normally did it in stage 0)
+    import bpr_cleanup as CL
+    old = [o for o in bpy.context.scene.objects
+           if o.type in ("LIGHT", "LIGHT_PROBE") and o.name not in coll.objects and not CL._is_skill_object(o)]
+    old_names = [o.name for o in old]
     if old:
-        parked = U.ensure_collection("OLD_LIGHTS_disabled")
-        for o in old:
-            U.move_to_collection(o, parked)
-            o.hide_render = True
-            o.hide_viewport = True
+        CL._remove_objects(old)
     cam = camera or bpy.context.scene.camera
     cyc = None
     cam_az = 0.0
@@ -569,7 +569,7 @@ def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None,
     if preset != asked_preset:
         theme_info["preset_swapped"] = f"{asked_preset} -> {preset} for the {theme} theme"
     return U.report(preset=preset, **theme_info, L_mm=L * 1000, lights=made, background=list(bgc[:3]),
-                    parked_old_lights=[o.name for o in old], glare_guard_moved=guarded,
+                    removed_old_lights=old_names, glare_guard_moved=guarded,
                     camera_azimuth=cam_az, rims=rims, doc=P["doc"])
 
 
@@ -895,6 +895,44 @@ def veil_check(view_png, scene=None, mask=None, lum_ratio_max=1.10, sat_diff_max
             "lum_ratio": round(ratio, 3), "sat_diff": round(sdiff, 3),
             "brighter_side": "right" if R_[0] > L_[0] else "left",
             "pass": ratio <= lum_ratio_max and sdiff <= sat_diff_max}
+
+
+def backdrop_fill(scene=None, energy=None, factor=None):
+    """Backdrop-only overhead softbox (bpr_role "bg_fill"): brightens the sweep the camera sees
+    around and under the product without touching the product.
+
+    Why: the BG_wash lights aim at the back wall; in high, top-down and documentation views the
+    camera mostly sees the floor around the product, which only the key and fill reach. Raising
+    the exposure to brighten that floor also pushes the product into AgX's desaturating shoulder
+    (a green mask loses chroma). This light is light-linked to the backdrop only (the shot's
+    BPR_BACKDROP_LINK set), so the product keeps its exposure and colour; it still casts a soft
+    contact pool under the product. Created on first call (energy: `energy`, or half the key),
+    then `factor` scales it. Returns the light object, or None when the shot has no backdrop."""
+    sc = scene or bpy.context.scene
+    with bpy.context.temp_override(scene=sc, view_layer=sc.view_layers[0]):
+        coll = bpy.data.collections.get(rig_name())
+        bcoll = bpy.data.collections.get(U.scene_collection_name("BPR_BACKDROP_LINK", sc))
+        if coll is None or bcoll is None or not len(bcoll.objects):
+            return None
+        ob = next((o for o in coll.objects if o.type == "LIGHT" and o.get("bpr_role") == "bg_fill"), None)
+        if ob is None:
+            info = U.bbox_info(U.product_objects(sc), sc)
+            L = max(info["max_dim"], 1e-3)
+            c = info["center"]
+            key = next((o for o in coll.objects if o.type == "LIGHT" and o.get("bpr_role") == "key"), None)
+            ld = bpy.data.lights.new("BG_fill" + U.shot_tag(sc), "AREA")
+            ld.shape = "RECTANGLE"
+            ld.size = ld.size_y = 6.0 * L
+            ld.energy = energy if energy is not None else (0.5 * key.data.energy if key else 1.0)
+            ob = bpy.data.objects.new(ld.name, ld)
+            coll.objects.link(ob)
+            ob.location = (c.x, c.y, c.z + 4.0 * L)          # area lights point down -Z by default
+            ob["bpr_role"] = "bg_fill"
+            if hasattr(ob, "light_linking"):
+                ob.light_linking.receiver_collection = bcoll
+        if factor:
+            ob.data.energy *= factor
+    return ob
 
 
 def scale_lights(factor=1.0, role=None):
