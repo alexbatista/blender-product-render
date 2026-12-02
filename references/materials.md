@@ -7,14 +7,14 @@ unit-scale objects — run `bpr_normalize` first) and include a Bevel node for C
 
 Run `bpr_normals.fix_normals("ENCLOSURE")` (or `report_normals()` first to see what would
 change). Inverted bodies are invisible in Workbench but break SSS (white plastic turns dark),
-transmission (light pipes/windows), coat and bevel. On the Florence case one body had 472
+transmission (light pipes/windows), coat and bevel. On a test enclosure one body had 472
 faces wound inward.
 
 ## Ask before shading an enclosure
 
 1. **Process** — injection-moulded (VDI texture), FDM print (layer lines), SLA resin, machined
-   metal? CAD appearance names never say it and the look changes completely. Florence: present
-   it as injection-moulded (VDI 30) by default (Alex's decision), but switch to FDM
+   metal? CAD appearance names never say it and the look changes completely. Default: present
+   it as injection-moulded (VDI 30), but switch to FDM
    (`process="fdm"`) whenever the user asks for a printed look in that job.
 2. **Colour/finish per part** — the CAD colours are placeholders more often than not.
 3. **Light pipes/windows** — should LEDs glow, and in what colour?
@@ -63,7 +63,7 @@ the plaques below are calibrated, other grades are interpolated in log(Ra)
 | 45 | 18.0 | 69 | D3 | — | 6.0 / 7.0 / 5.0 | 0.74 | 260 µm |
 
 Typical use: VDI 12–18 consumer "smooth matte"; 21–27 most housings (IC packages ≈ 24);
-30–33 the default matte enclosure (Florence: 30); 36–45 rugged/industrial and grip zones.
+30–33 the default matte enclosure (default: 30); 36–45 rugged/industrial and grip zones.
 Coarser grades need more draft (last-but-two column) — worth telling the user when a CAD
 part has little draft and asks for VDI 36+. polished / glossy (SPI A, Ra < 0.05 µm) remain
 separate finishes (roughness 0.08 / 0.14).

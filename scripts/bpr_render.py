@@ -8,7 +8,8 @@
     R.exposure_check("C:/.../check.png")        # False Color view + EV histogram, look-dev aid
     job = R.background(output="C:/.../final_####.png", confirmed=True)    # non-blocking, needs the user's OK
     R.job_status(job)
-    R.render_shots("C:/.../renders", confirmed=True)   # every shot scene, one background job each
+    R.render_shots("C:/.../renders", confirmed=True)   # render queue: one process, one scene at a time
+    R.calibrate_look(scene=sc)                  # exposure to the house targets, vividness report
 
 Final renders never start on their own: background() and render_shots() refuse to run unless
 `confirmed=True` (the user said yes in this conversation) or `preview=True` (small, capped
@@ -17,6 +18,12 @@ look-dev render). The skill asks at the end of the pipeline whether to render no
 Why background jobs: an MCP call times out after ~45 s and a render inside the open session
 freezes the user's Blender UI. background() saves a copy of the current file and renders it with
 `blender --background` in a separate process, leaving the user's session untouched.
+
+Why a queue: every Blender process loads the whole file and its own GPU context; ten shot
+scenes started at once on a 300 MB board file exhaust RAM/VRAM and can take the machine down.
+render_shots() therefore renders the scenes one after another in a single background process
+(the file is loaded once), and refuses to start while an earlier job is still running.
+parallel=True (one process per scene, all at once) exists, but only after the user asked for it.
 """
 import bpy
 import os
@@ -119,11 +126,25 @@ def preview(path, scale=50, samples=48):
     return {"path": path, "seconds": round(time.time() - t, 1)}
 
 
+# Popen handles of the jobs started in this Blender session (kept across importlib.reload)
+_JOBS = globals().get("_JOBS", [])
+
+
+def running_jobs():
+    """Jobs started from this session that are still rendering."""
+    return [j["job"] for j in _JOBS if j["proc"].poll() is None]
+
+
+def _track(proc, job):
+    _JOBS.append({"proc": proc, "job": job})
+    return job
+
+
 PREVIEW_CAP = "import bpy; s=bpy.context.scene; s.render.resolution_percentage=min(s.render.resolution_percentage,50); s.cycles.samples=min(s.cycles.samples,64)"
 
 
 def background(output, animation=False, frame=None, blend_copy=None, extra_python=None,
-               confirmed=False, preview=False, scene=None):
+               confirmed=False, preview=False, scene=None, allow_parallel=False):
     """Save a copy of the file and render it in a separate background Blender process.
 
     confirmed: True only after the user agreed to render (final quality, full resolution).
@@ -136,6 +157,11 @@ def background(output, animation=False, frame=None, blend_copy=None, extra_pytho
     if not (confirmed or preview):
         return {"blocked": True, "reason": "final render needs the user's explicit OK: ask whether to "
                 "render now, then call again with confirmed=True (or preview=True for a capped look-dev render)"}
+    busy = running_jobs()
+    if busy and not allow_parallel:
+        return {"blocked": True, "reason": "another render job is still running; renders run one at a "
+                "time (memory). Wait for it (job_status) or, only if the user asked for parallel "
+                "rendering, pass allow_parallel=True", "running": busy}
     if preview:
         extra_python = PREVIEW_CAP + (("; " + extra_python) if extra_python else "")
     exe = bpy.app.binary_path
@@ -174,7 +200,7 @@ def background(output, animation=False, frame=None, blend_copy=None, extra_pytho
     job = {"pid": p.pid, "log": log, "blend": blend_copy, "output": output, "started": stamp}
     with open(log + ".job.json", "w") as f:
         json.dump(job, f)
-    return job
+    return _track(p, job)
 
 
 def job_status(job):
@@ -183,30 +209,75 @@ def job_status(job):
         return {"finished": True, "saved": [job["output"]], "n_saved": 1, "last": "inline", "errors": []}
     txt = open(job["log"], errors="ignore").read() if os.path.exists(job["log"]) else ""
     lines = [l for l in txt.splitlines() if l.strip()]
-    saved = [l for l in lines if l.startswith("Saved:")]
+    saved = [l.split("Saved:", 1)[1].strip(" '\"") for l in lines if "Saved:" in l]   # 5.x prefixes a timestamp
     prog = [l for l in lines if "Sample" in l or "Rendered" in l or "Fra:" in l]
-    return {"finished": "Blender quit" in txt, "saved": saved[-5:], "n_saved": len(saved),
-            "last": (prog[-1] if prog else (lines[-1] if lines else ""))[-200:],
-            "errors": [l for l in lines if "Error" in l or "Traceback" in l][-5:]}
+    rep = {"finished": "Blender quit" in txt, "saved": saved[-5:], "n_saved": len(saved),
+           "last": (prog[-1] if prog else (lines[-1] if lines else ""))[-200:],
+           "errors": [l for l in lines if "Error" in l or "Traceback" in l][-5:]}
+    if job.get("queue"):
+        done = [l.split(" ", 1)[1] for l in lines if l.startswith("BPR_SCENE_DONE ")]
+        cur = [l.split(" ", 1)[1] for l in lines if l.startswith("BPR_SCENE_START ")]
+        rep.update(queue=job["queue"], done=done, current=(cur[-1] if cur and cur[-1] not in done else None),
+                   remaining=[n for n in job["queue"] if n not in done])
+    return rep
 
 
-def render_shots(output_dir, confirmed=False, shots=None, mode="final", ext="png"):
+_QUEUE_RUNNER = """import bpy, sys, json
+jobs = json.load(open(sys.argv[sys.argv.index("--") + 1]))
+for name, out, frame in jobs:
+    sc = bpy.data.scenes[name]
+    print("BPR_SCENE_START " + name, flush=True)
+    sc.render.filepath = out.replace("####", "%04d" % frame)   # write_still does not expand ####
+    sc.frame_set(frame)
+    bpy.ops.render.render(write_still=True, scene=name)
+    print("BPR_SCENE_DONE " + name, flush=True)
+"""
+
+
+def render_shots(output_dir, confirmed=False, shots=None, mode="final", ext="png", parallel=False):
     """Render every shot scene (scenes tagged by bpr_scene.new_shot, plus the main scene if it
-    has a camera) as separate background jobs. Same gate as background(): needs confirmed=True.
+    has a camera). Same gate as background(): needs confirmed=True.
+
+    Default: a render QUEUE — one background Blender process loads the saved copy once and
+    renders the scenes one after another (job_status() shows done / current / remaining).
+    parallel=True starts one process per scene at the same time; it multiplies RAM/VRAM use by
+    the number of scenes, so use it only when the user explicitly asked for parallel rendering.
     mode: render preset applied to each scene before saving the job copy ("final" | "hero")."""
     if not confirmed:
         return {"blocked": True, "reason": "ask the user before rendering; call again with confirmed=True"}
-    jobs = []
-    win = bpy.context.window
-    for sc in bpy.data.scenes:
-        if sc.camera is None or (shots and sc.name not in shots and sc.get("bpr_shot") not in shots):
-            continue
-        with bpy.context.temp_override(scene=sc):
+    busy = running_jobs()
+    if busy and not parallel:
+        return {"blocked": True, "reason": "a render job is still running; wait for it (job_status) — "
+                "renders run one at a time", "running": busy}
+    scenes = [sc for sc in bpy.data.scenes
+              if sc.camera is not None and not (shots and sc.name not in shots and sc.get("bpr_shot") not in shots)]
+    if not scenes:
+        return {"blocked": True, "reason": "no scene with a camera matches `shots`"}
+    for sc in scenes:
+        with bpy.context.temp_override(scene=sc, view_layer=sc.view_layers[0]):
             configure(mode)
-        name = sc.get("bpr_shot") or sc.name
-        out = os.path.join(output_dir, f"{name}_####.{ext}")
-        jobs.append(background(out, confirmed=True, scene=sc.name))
-    return {"jobs": jobs, "count": len(jobs)}
+    os.makedirs(output_dir, exist_ok=True)
+    outs = {sc.name: os.path.join(output_dir, f"{sc.get('bpr_shot') or sc.name}_####.{ext}") for sc in scenes}
+    if parallel:
+        jobs = [background(outs[sc.name], confirmed=True, scene=sc.name, allow_parallel=True) for sc in scenes]
+        return {"mode": "parallel", "jobs": jobs, "count": len(jobs)}
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    blend_copy = os.path.join(output_dir, f"_bpr_queue_{stamp}.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=blend_copy, copy=True, compress=False)
+    plan = os.path.join(output_dir, f"_bpr_queue_{stamp}.json")
+    runner = os.path.join(output_dir, f"_bpr_queue_{stamp}.py")
+    with open(plan, "w") as f:
+        json.dump([[sc.name, outs[sc.name], sc.frame_current] for sc in scenes], f)
+    with open(runner, "w") as f:
+        f.write(_QUEUE_RUNNER)
+    log = os.path.join(output_dir, f"_bpr_queue_{stamp}.log")
+    cmd = [bpy.app.binary_path, "--background", blend_copy, "--python", runner, "--", plan]
+    p = subprocess.Popen(cmd, stdout=open(log, "w"), stderr=subprocess.STDOUT)
+    job = {"pid": p.pid, "log": log, "blend": blend_copy, "output": output_dir, "started": stamp,
+           "queue": [sc.name for sc in scenes]}
+    with open(log + ".job.json", "w") as f:
+        json.dump(job, f)
+    return {"mode": "queue", "job": _track(p, job), "count": len(scenes), "order": job["queue"]}
 
 
 # ------------------------------------------------------------------ exposure check (False Color)
@@ -465,3 +536,186 @@ def exposure_check(path, scale=40, samples=32, false_color=True, scene=None):
                              round(1 - float(ys.min()) / h, 3)],
             "product": prod, "product_thirds": thirds, "background": rest, "frame": band_shares(labels),
             "hints": hints or ["exposure OK"]}
+
+
+# ------------------------------------------------------------------ look calibration (no references needed)
+#
+# The house look is defined by the bundled reference library (references/visual-language.md):
+# the user does not have to supply pictures. These targets are its measurable part, read on
+# the scene's own view (AgX + look + exposure, compositor off), display-referred sRGB 0..1:
+#   light theme: seamless sweep median 0.80-0.86 (#CC-#DB; the approved PCB renders measured
+#                0.80-0.85, the dull ones 0.74-0.75), product highlights just below clipping,
+#                colour parts keep their chroma;
+#   dark theme:  background <= #1A, product carved by rims.
+# A scene that misses them reads grey and dull even when every material is right: a light
+# sweep rendered at ~0.70 (#B3) drags the whole frame half a stop down and the product's
+# colours look muddy. calibrate_look() measures and moves the scene's exposure toward the
+# target (a few small preview renders), then reports what light changes are still needed.
+LOOK_TARGETS = {
+    "light": {"bg": 0.83, "bg_tol": 0.03, "product": (0.42, 0.66), "clip_max": 0.03, "dark_max": 0.10},
+    "dark": {"bg": 0.06, "bg_tol": 0.04, "product": (0.28, 0.60), "clip_max": 0.03, "dark_max": 0.45},
+}
+# Why two levers. Under AgX, raising the exposure to brighten a dim sweep also pushes the product
+# up the shoulder of the curve, where AgX desaturates: measured on a green PCB, +0.8 EV moved
+# the sweep only 0.755 -> 0.82 while the mask's saturation fell 0.58 -> 0.53. So the exposure is
+# set for the PRODUCT (its median inside the target band) and the sweep is brought to its target
+# with a backdrop-only overhead fill (light-linked to the backdrop, it never touches the product;
+# the BG_wash lights aim at the back wall and barely reach the floor a high camera sees: x5 on
+# them moved that floor 0.739 -> 0.747).
+
+
+def _render_view(sc, path, scale, samples):
+    """Small render of `sc` with its own view transform, compositor off; returns (h, w, 3) float."""
+    import numpy as np
+    r, im = sc.render, sc.render.image_settings
+    keep = dict(pct=r.resolution_percentage, spp=sc.cycles.samples, fmt=im.file_format,
+                depth=im.color_depth, mode=im.color_mode, comp=r.use_compositing)
+    try:
+        r.resolution_percentage = min(scale, keep["pct"]) if keep["pct"] else scale
+        sc.cycles.samples = min(samples, keep["spp"])
+        r.use_compositing = False
+        with bpy.context.temp_override(scene=sc, view_layer=sc.view_layers[0]):
+            bpy.ops.render.render(scene=sc.name)
+        rr = bpy.data.images["Render Result"]
+        im.file_format = "PNG"; im.color_depth = "8"; im.color_mode = "RGB"
+        rr.save_render(path, scene=sc)
+    finally:
+        r.resolution_percentage, sc.cycles.samples = keep["pct"], keep["spp"]
+        r.use_compositing = keep["comp"]
+        im.file_format, im.color_depth, im.color_mode = keep["fmt"], keep["depth"], keep["mode"]
+    return _load_rgb8(path).astype(np.float32) / 255.0
+
+
+def _look_stats(img, mask):
+    import numpy as np
+    lum = img @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+    mx, mn = img.max(-1), img.min(-1)
+    sat = (mx - mn) / np.maximum(mx, 1e-4)
+    bg = ~mask
+    prod_chroma = mask & (sat > 0.18) & (mx > 0.08)
+    return {
+        "bg_share": round(float(bg.mean()), 3),
+        "bg_median": round(float(np.median(lum[bg])), 3) if bg.any() else None,
+        "product_median": round(float(np.median(lum[mask])), 3) if mask.any() else None,
+        "product_clipped": round(float((mx[mask] > 0.985).mean()), 4) if mask.any() else None,
+        "product_dark": round(float((lum[mask] < 0.06).mean()), 4) if mask.any() else None,
+        "product_colour_share": round(float(prod_chroma.sum() / max(mask.sum(), 1)), 3),
+        "product_colour_saturation": round(float(np.median(sat[prod_chroma])), 3) if prod_chroma.any() else None,
+    }
+
+
+def _lin(v):
+    return ((v + 0.055) / 1.055) ** 2.4 if v > 0.04045 else v / 12.92
+
+
+def calibrate_look(scene=None, path=None, theme=None, max_iter=3, scale=30, samples=24, apply=True):
+    """Bring a shot to the house look without any reference image.
+
+    Renders the scene small (its own camera, view transform and look; compositor off) and
+    measures the background median and the product (silhouette from product_mask). One lever
+    per iteration, at most `max_iter` iterations (each a small render — on a heavy file call it
+    again while `converged` is False rather than raising max_iter past the MCP time limit):
+      1. exposure, only while the product median is outside LOOK_TARGETS[theme]["product"]
+         (never brightening while product highlights clip);
+      2. a backdrop-only overhead fill (bpr_studio.backdrop_fill, created on demand), until the
+         background median is within bg_tol of LOOK_TARGETS[theme]["bg"].
+    Macro frames (< 12 % background) only get step 1. Returns the stats per iteration, the
+    exposure and bg-light factor applied, and hints for what light changes are still needed:
+      product clipping   -> lower the key/rim (bpr_studio.scale_lights(0.8, "key"))
+      product crushed    -> more fill (scale_lights(1.3, "fill"))
+      low colour saturation on a coloured product -> veil: check the lens (70-135 mm), the
+                            camera height and bpr_studio.veil_check()
+    Run it on every shot scene after the studio is built (stage 7), before the compositor.
+    """
+    import math
+    import bpr_studio as S
+    sc = scene or bpy.context.scene
+    theme = theme or sc.get("bpr_theme") or "light"
+    T = LOOK_TARGETS[theme]
+    lo, hi = T["product"]
+    base = path or os.path.join(tempfile.gettempdir(), f"bpr_look_{sc.name}.png")
+    vs = sc.view_settings
+    exp0 = vs.exposure
+    with bpy.context.temp_override(scene=sc, view_layer=sc.view_layers[0]):
+        rig = bpy.data.collections.get(S.rig_name())
+    bg_rig = [o for o in (rig.all_objects if rig else []) if o.type == "LIGHT"]
+    bg_lights = [o for o in bg_rig if o.get("bpr_role") == "bg"]
+    bg_fill = next((o for o in bg_rig if o.get("bpr_role") == "bg_fill"), None)
+    bg_factor = bg_fill.data.energy if bg_fill else 0.0
+    pts = []                       # (fill energy, measured sweep median) for the secant step
+    hist, mask, converged = [], None, False
+    for i in range(max_iter + 1):
+        img = _render_view(sc, base, scale, samples)
+        h, w = img.shape[:2]
+        if mask is None or mask.shape != (h, w):
+            try:
+                mask = product_mask(sc, w, h)
+            except Exception:
+                mask = _rect_mask(sc, h, w)
+        st = _look_stats(img, mask)
+        st["exposure"] = round(vs.exposure, 3)
+        st["bg_fill_energy"] = round(bg_factor, 4)
+        hist.append(st)
+        pm, bgm = st["product_median"], st["bg_median"]
+        clipped = (st["product_clipped"] or 0) > T["clip_max"]
+        has_bg = bgm is not None and st["bg_share"] >= 0.12
+        prod_ok = pm is None or lo <= pm <= hi or (pm < lo and clipped)
+        bg_ok = not has_bg or abs(bgm - T["bg"]) <= T["bg_tol"] or not (bg_lights or rig)
+        if prod_ok and bg_ok:
+            converged = True
+            break
+        if not apply or i == max_iter:
+            break
+        if not prod_ok:
+            tgt = (lo + hi) / 2
+            step = max(-1.0, min(1.0, 0.8 * math.log2(_lin(tgt) / max(_lin(pm), 1e-4))))
+            vs.exposure += step
+        else:
+            # the sweep around the product: a backdrop-only overhead fill (bpr_studio.backdrop_fill),
+            # created dark so the first measured point is (0, current median)
+            ratio = _lin(T["bg"]) / max(_lin(bgm), 1e-4)
+            fill = S.backdrop_fill(sc, energy=0.0) if bg_fill is None else bg_fill
+            if fill is not None:
+                bg_fill = fill
+                pts.append((fill.data.energy, bgm))
+                key = next((o for o in bg_rig if o.get("bpr_role") == "key"), None)
+                e1 = fill.data.energy
+                if len(pts) >= 2 and abs(pts[-1][1] - pts[-2][1]) > 1e-3 and pts[-1][0] != pts[-2][0]:
+                    # secant step on (energy, sweep median): the AgX response is far from linear
+                    (e0, b0), (e1, b1) = pts[-2], pts[-1]
+                    e_new = e1 + (T["bg"] - b1) * (e1 - e0) / (b1 - b0)
+                    e_new = min(max(e_new, 0.25 * e1), 4.0 * e1) if e1 > 0 else max(e_new, 0.0)
+                elif e1 <= 0:
+                    e_new = (key.data.energy if key else 1.0) * (6.0 * (ratio - 1.0) if ratio > 1 else 0.0)
+                else:
+                    e_new = e1 * 2.0 ** max(-2.0, min(2.5, 3.0 * math.log2(ratio)))
+                fill.data.energy = max(e_new, 0.0)
+                bg_factor = fill.data.energy
+            else:
+                ev = max(-1.0, min(1.5, 1.6 * math.log2(ratio)))
+                for o in bg_lights:
+                    o.data.energy *= 2.0 ** ev
+    last = hist[-1]
+    hints = []
+    if last["bg_median"] is not None and last["bg_share"] >= 0.12 and abs(last["bg_median"] - T["bg"]) > T["bg_tol"]:
+        hints.append(f"background median {last['bg_median']} vs target {T['bg']}: "
+                     + ("call calibrate_look again" if (bg_fill or bg_lights) else
+                        "this shot has no backdrop rig — adjust the backdrop colour or exposure by hand"))
+    if (last["product_clipped"] or 0) > T["clip_max"]:
+        hints.append("product highlights clip: lower key/rim (scale_lights(0.8, 'key')) or swing them out of "
+                     "the mirror direction; then run calibrate_look again")
+    if (last["product_dark"] or 0) > T["dark_max"]:
+        hints.append("product shadow side crushed: scale_lights(1.3, 'fill')")
+    if last["product_colour_share"] > 0.15 and (last["product_colour_saturation"] or 1) < 0.35:
+        hints.append("coloured parts look washed (low saturation): typical of a wide lens or a high camera "
+                     "reflecting the bright sweep in glossy faces — use 85-135 mm, lower the camera, run "
+                     "bpr_studio.veil_check() on " + base)
+    cam = sc.camera
+    if cam and cam.data.type == "PERSP" and cam.data.lens < 70:
+        hints.append(f"camera lens {cam.data.lens:.0f} mm: use 70-135 mm (same framing from further away)")
+    if last["bg_share"] < 0.12:
+        hints.append("frame is almost all product (macro): background not measured")
+    return U.report(scene=sc.name, theme=theme, target_bg=T["bg"], target_product=list(T["product"]),
+                    converged=converged, exposure_before=round(exp0, 3), exposure_after=round(vs.exposure, 3),
+                    bg_fill_energy=round(bg_factor, 4), iterations=hist, preview=base,
+                    hints=hints or ["look OK"])

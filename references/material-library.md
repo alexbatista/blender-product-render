@@ -98,7 +98,7 @@ Catalog UUIDs are derived from the path (uuid5), so a rebuild keeps every assign
 
 ## Rebuilding / extending (library author)
 
-The bundled copy is generated from a working library .blend (Alex keeps his at
+The bundled copy is generated from a working library .blend (the maintainer keeps one at
 `...\Renders\BLENDER\Assets\Texture\PCB Materials\PCB Materials.blend`; any path works).
 
 1. Add an entry to `_spec()` (procedural) or `PROJECT_MAP` (take a tuned material from a

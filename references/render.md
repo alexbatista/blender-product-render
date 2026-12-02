@@ -13,7 +13,7 @@ Common: GPU (OptiX > CUDA > HIP > Metal > oneAPI), denoiser OptiX on NVIDIA else
 albedo+normal, transparent bounces 24 (mask + diffusers), caustics off, indirect clamp 8
 (fireflies from tiny speculars), filter 1.2 px, AgX view transform.
 
-Alex's workstation: RTX 5070 Ti with OptiX — a 1080×1350 final at 512 spp takes well under a
+Reference workstation: RTX 5070 Ti with OptiX — a 1080×1350 final at 512 spp takes well under a
 minute for a single product; still always render finals with `background()`.
 
 ## Colour management
@@ -69,7 +69,21 @@ The final render is the user's call. Finish the setup (all shot scenes look-dev'
 not now. Without a yes, save the .blend and stop. `background()` and `render_shots()` refuse to
 run unless `confirmed=True`; `background(..., preview=True)` is the capped look-dev exception
 (≤ 50 % resolution, ≤ 64 samples). `render_shots(dir, confirmed=True)` applies the "final" mode
-to every scene with a camera and starts one background job per scene (`--scene SHOT_<name>`).
+to every scene with a camera and renders them as a **queue**: one background Blender process
+loads a saved copy once and renders the scenes one after another (`job_status(job)` reports
+`done`, `current`, `remaining`). While a job from this session is running, `render_shots()` and
+`background()` refuse to start another. `parallel=True` (one process per scene, all at once)
+multiplies RAM/VRAM use by the number of scenes — use it only when the user asked for parallel
+rendering, and confirm first.
+
+## Look calibration without references
+
+`calibrate_look(scene=sc)` brings each shot to the house targets (`LOOK_TARGETS`): it sets the
+exposure for the product (median inside the target band) and the sweep with a backdrop-only
+overhead fill, `bpr_studio.backdrop_fill()` (median 0.80–0.86 in the light theme), because raising
+exposure under AgX to brighten a dim sweep also desaturates the product, and the BG_wash lights
+aim at the back wall, which high and top-down cameras barely see. It also reports clipping,
+crushed shadows, washed colour (veil) and short lenses. No user reference images are needed.
 
 ## Background jobs
 

@@ -64,7 +64,7 @@ material (the last build repainted every scene's backdrop).
 
 ## Tuning recipes (after the first preview)
 
-Alex's taste (review 1): high-key must not look washed out — keep a clear light/shadow side on the product and a backdrop that falls off toward the frame corners. When in doubt, reduce fill before raising exposure.
+House style (review feedback): high-key must not look washed out — keep a clear light/shadow side on the product and a backdrop that falls off toward the frame corners. When in doubt, reduce fill before raising exposure.
 
 
 | Problem | Change |
