@@ -553,8 +553,12 @@ def exposure_check(path, scale=40, samples=32, false_color=True, scene=None):
 # target (a few small preview renders), then reports what light changes are still needed.
 LOOK_TARGETS = {
     "light": {"bg": 0.83, "bg_tol": 0.03, "product": (0.42, 0.66), "clip_max": 0.03, "dark_max": 0.10},
-    "dark": {"bg": 0.06, "bg_tol": 0.04, "product": (0.28, 0.60), "clip_max": 0.03, "dark_max": 0.45},
+    "dark": {"bg": 0.17, "bg_tol": 0.05, "product": (0.28, 0.60), "clip_max": 0.03, "dark_max": 0.45},
 }
+# Dark target: photographed dark sets are charcoal, not black — wall #1A-#26, a pool of light on
+# the floor up to #40-#55 around the product; the sweep's median sits near 0.17 (sRGB). A target
+# near 0.06 renders as flat black paint. The dark lever is the backdrop-only BG_pool (it keeps
+# the radial falloff); a uniform overhead fill would flatten it.
 # Why two levers. Under AgX, raising the exposure to brighten a dim sweep also pushes the product
 # up the shoulder of the curve, where AgX desaturates: measured on a green PCB, +0.8 EV moved
 # the sweep only 0.755 -> 0.82 while the mask's saturation fell 0.58 -> 0.53. So the exposure is
@@ -641,6 +645,8 @@ def calibrate_look(scene=None, path=None, theme=None, max_iter=3, scale=30, samp
     bg_rig = [o for o in (rig.all_objects if rig else []) if o.type == "LIGHT"]
     bg_lights = [o for o in bg_rig if o.get("bpr_role") == "bg"]
     bg_fill = next((o for o in bg_rig if o.get("bpr_role") == "bg_fill"), None)
+    if theme == "dark":
+        bg_fill = next((o for o in bg_rig if o.get("bpr_role") == "bg_pool"), None) or bg_fill
     bg_factor = bg_fill.data.energy if bg_fill else 0.0
     pts = []                       # (fill energy, measured sweep median) for the secant step
     hist, mask, converged = [], None, False

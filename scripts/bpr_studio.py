@@ -53,6 +53,15 @@ def spread_gain(deg):
 #   strips that must not stripe the backdrop); "backdrop" = lights only the sweep (BG wash that
 #   sets background brightness independently of the product exposure, as in a real studio).
 #   Role "bg" lights aim at the back wall instead of the product.
+#   Role "bg_side" (light presets): a backdrop-only wash from the side OPPOSITE the key, aimed
+#   at the floor beside and behind the product. A centred wash gives a symmetric, flat sweep;
+#   studio photographs fall off diagonally (one side #F0-#FB, the far corner #C6-#D6), and the
+#   product's shadow side then sits against the bright part of the sweep, which separates it.
+#   Placement is computed from the camera and the key (az/el in the tuple are unused).
+#   Role "bg_pool" (dark presets): a backdrop-only ellipse straight above the product, shifted
+#   0.6 L toward the wall, so the floor around the product glows and falls off into the wall.
+#   A dark sweep lit only by the product lights reads as flat black paint; photographed dark
+#   sets are charcoal (#1A-#26) with a pool up to #40-#55 around the product.
 PRESETS = {
     "soft_highkey": {
         "doc": "Bright seamless grey, huge overhead softbox, soft fill card, gentle rim. "
@@ -67,6 +76,7 @@ PRESETS = {
             ("FILL_card", "fill", -70, 18, 3.5, 2.5, 2.5, 1.1, 90, 6500, None),
             ("RIM_strip", "rim", 165, 35, 3.0, 2.8, 0.35, 5.0, 45, 6500, "product"),
             ("TOP_kicker", "kicker", 100, 75, 2.6, 1.6, 0.25, 2.0, 40, 6500, "product"),
+            ("BG_side", "bg_side", 0, 0, 2.8, 2.0, 1.2, 19.0, 60, 6500, "backdrop"),
         ],
     },
     "tone_on_tone": {
@@ -85,6 +95,7 @@ PRESETS = {
             ("GRAZE_strip", "graze", -95, 6, 2.2, 3.0, 0.2, 6.0, 30, 6500, "product"),
             ("RIM_strip", "rim", 160, 30, 3.0, 2.5, 0.3, 4.0, 45, 6500, "product"),
             ("FILL_card", "fill", -40, 10, 3.5, 2.0, 2.0, 0.8, 90, 6500, None),
+            ("BG_side", "bg_side", 0, 0, 2.8, 2.0, 1.2, 19.0, 60, 6500, "backdrop"),
         ],
     },
     "levitate": {
@@ -97,17 +108,20 @@ PRESETS = {
             ("KEY_overhead", "key", 20, 80, 3.0, 4.0, 3.0, 7.5, 80, 6500, None),
             ("FILL_card", "fill", -75, 15, 3.5, 2.5, 2.5, 1.5, 90, 6500, None),
             ("RIM_strip", "rim", 170, 30, 3.0, 3.0, 0.35, 4.5, 45, 6500, "product"),
+            ("BG_side", "bg_side", 0, 0, 2.8, 2.0, 1.2, 19.0, 60, 6500, "backdrop"),
         ],
     },
     "dark_rim": {
-        "doc": "Low-key: near-black sweep, two rim strips behind, a top strip for long gradient "
-               "reflections, weak fill. Refs #8 #26 #140 #141 #155 #164.",
-        "bg": "#0C0C0D", "floor_rough": 0.35, "world": 0.0, "look": "AgX - Medium High Contrast", "exposure": 0.0,
+        "doc": "Low-key: charcoal sweep (never pure black) with a pool of light on the floor, two rim "
+               "strips behind, a top strip for long gradient reflections, weak fill. "
+               "Refs #8 #26 #140 #141 #155 #164.",
+        "bg": "#1F2024", "floor_rough": 0.45, "world": 0.0, "look": "AgX - Medium High Contrast", "exposure": 0.0,
         "lights": [
             ("RIM_left", "rim", 140, 20, 2.6, 3.2, 0.3, 9.0, 35, 6500, "product"),
             ("RIM_right", "rim", -140, 20, 2.6, 3.2, 0.3, 9.0, 35, 6500, "product"),
             ("TOP_strip", "kicker", 0, 78, 2.4, 3.5, 0.45, 4.5, 40, 6500, "product"),
             ("FILL_low", "fill", 30, 8, 3.5, 2.0, 1.0, 0.35, 60, 6500, "product"),
+            ("BG_pool", "bg_pool", 0, 90, 2.6, 1.8, 1.4, 10.0, 50, 6500, "backdrop"),
         ],
     },
     "window_gobo": {
@@ -129,17 +143,20 @@ PRESETS = {
             ("BG_wash", "bg", 180, 70, 3.0, 6.0, 4.0, 5.5, 120, 6500, "backdrop"),
             ("KEY_overhead", "key", 140, 65, 3.0, 3.5, 3.5, 7.0, 80, 6500, None),
             ("FILL_card", "fill", -40, 45, 3.5, 3.0, 3.0, 1.5, 90, 6500, None),
+            ("BG_side", "bg_side", 0, 0, 2.8, 2.0, 1.2, 19.0, 60, 6500, "backdrop"),
         ],
     },
     "pcb_hero": {
-        "doc": "PCB on a dark neutral sweep: large frontal-top softbox for clean mask reflections, "
-               "low grazing strip that makes traces, solder fillets and silk relief read, cool rim.",
-        "bg": "#1A1B1D", "floor_rough": 0.45, "world": 0.02, "look": "AgX - Base Contrast", "exposure": 0.9,
+        "doc": "PCB on a charcoal sweep with a pool of light around the board: large frontal-top "
+               "softbox for clean mask reflections, low grazing strip that makes traces, solder "
+               "fillets and silk relief read, cool rim.",
+        "bg": "#25272B", "floor_rough": 0.55, "world": 0.02, "look": "AgX - Base Contrast", "exposure": 0.9,
         "lights": [
             ("KEY_softbox", "key", 25, 58, 3.0, 2.8, 2.0, 6.0, 70, 6500, None),
             ("GRAZE_strip", "graze", -100, 7, 2.2, 3.0, 0.2, 5.0, 30, 6500, "product"),
             ("RIM_strip", "rim", 170, 25, 2.8, 3.0, 0.3, 7.0, 40, 7500, "product"),
             ("FILL_card", "fill", -45, 20, 3.5, 2.0, 2.0, 0.8, 90, 6500, None),
+            ("BG_pool", "bg_pool", 0, 90, 2.6, 1.8, 1.4, 6.0, 50, 6500, "backdrop"),
         ],
     },
     "pcb_clean": {
@@ -395,7 +412,8 @@ def _ang(az1, el1, az2, el2):
 
 
 def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None, product_collection=None,
-          glare_guard=True, glare_cone=22.0, mirror=False, camera_rims=True, rim_refine="auto", theme=None):
+          glare_guard=True, glare_cone=22.0, mirror=False, camera_rims=True, rim_refine="auto", theme=None,
+          metal_cards=True):
     """(Re)build the studio. floor: 'cyc' | 'glossy' | 'shadow_catcher' | 'none'.
 
     theme: 'light' | 'dark' — the background the user chose (ask once, before the first
@@ -412,6 +430,8 @@ def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None,
     with the camera and the rim/kicker boxes behind the product land in it. Disable for
     deliberate full-surface sheen.
     mirror: flip every light's azimuth (key on camera-left), e.g. to match a reference image.
+    metal_cards: add the metal-only reflection cards (add_metal_cards) when the product has metal
+    parts, so pads, shields and shells reflect a source instead of the dark/grey room.
     camera_rims: give every rim light an orthographic and a perspective variant that switch
     with the camera type (setup_rims); rim_refine "auto" also runs refine_persp_rim() when the
     camera is perspective (one small preview render).
@@ -482,17 +502,17 @@ def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None,
         pcoll = link_set(U.scene_collection_name("PL_PRODUCT"), [cyc_ob] if cyc_ob else [], "EXCLUDE")
     bcoll = link_set(U.scene_collection_name("BPR_BACKDROP_LINK"), [cyc_ob] if cyc_ob else [], "INCLUDE")
     back = U.spherical(Vector(), 1.0, cam_az + 180, 0).normalized()
-    made, guarded = [], []
+    made, guarded, deferred = [], [], []
     cam_el = 20.0
     if cam:
         dv = (cam.location - c)
         cam_el = math.degrees(math.atan2(dv.z, math.hypot(dv.x, dv.y)))
     for (name, role, az, el, dist, sx, sy, E, spread, kelvin, linked) in lights:
-        if role == "bg" and cyc_ob is None:
+        if role.startswith("bg") and cyc_ob is None:
             continue
-        if mirror and role != "bg":      # key from camera-left instead of camera-right
+        if mirror and not role.startswith("bg"):      # key from camera-left instead of camera-right
             az = -az
-        if glare_guard and role != "bg" and cam:
+        if glare_guard and not role.startswith("bg") and cam:
             # a big soft box reflects over its whole angular extent, not just its centre: keep
             # its *edge* outside the cone (this is what lit the whole mask in iso/top views)
             radius = math.degrees(math.atan(0.5 * max(sx, sy) / max(dist, 1e-6)))
@@ -522,10 +542,16 @@ def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None,
         aim = c + back * 3.5 * L + Vector((0, 0, 0.8 * L)) if role == "bg" else c
         U.look_at(ob, aim)
         ob["bpr_role"] = role
+        if role in ("bg_side", "bg_pool"):
+            ob.visible_camera = False
+            deferred.append(ob)
         if linked and hasattr(ob, "light_linking"):
             target_set = pcoll if linked == "product" else bcoll
             ob.light_linking.receiver_collection = target_set if len(target_set.objects) else None
         made.append(name)
+
+    if deferred:
+        _place_backdrop_shapers(deferred, c, L, info, cam, back, coll)
 
     sun = P.get("sun")
     if sun:
@@ -555,6 +581,12 @@ def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None,
             root.location.z = P["float"] * L
             tx, ty, tz = (math.radians(a) for a in P["tilt"])
             root.rotation_euler = (tx, ty, tz)
+    metal = None
+    if metal_cards and cam is not None:
+        try:
+            metal = add_metal_cards(objs=objs, camera=cam)
+        except Exception as e:
+            metal = {"error": str(e)[:200]}
     rims = None
     if camera_rims:
         rims = setup_rims(objs=objs, backdrop=cyc_ob)
@@ -570,9 +602,193 @@ def build(preset="soft_highkey", target=None, bg=None, floor="cyc", camera=None,
         theme_info["preset_swapped"] = f"{asked_preset} -> {preset} for the {theme} theme"
     return U.report(preset=preset, **theme_info, L_mm=L * 1000, lights=made, background=list(bgc[:3]),
                     removed_old_lights=old_names, glare_guard_moved=guarded,
-                    camera_azimuth=cam_az, rims=rims, doc=P["doc"])
+                    camera_azimuth=cam_az, rims=rims, metal_cards=metal, doc=P["doc"])
 
 
+
+
+# ------------------------------------------------------------------ backdrop shapers
+
+def _camera_basis(cam, c):
+    """Horizontal (right, forward) unit vectors of the camera's view. A straight top-down camera
+    has no horizontal forward: its frame-up vector is used instead, so 'behind the product'
+    still means the top of the frame."""
+    if cam is None:
+        return Vector((1, 0, 0)), Vector((0, 1, 0))
+    m = cam.matrix_world.to_3x3()
+    right = m @ Vector((1, 0, 0)); right.z = 0
+    fwd = m @ Vector((0, 0, -1)); fwd.z = 0
+    if fwd.length < 0.2:
+        fwd = m @ Vector((0, 1, 0)); fwd.z = 0
+    if right.length < 1e-6:
+        right = Vector((fwd.y, -fwd.x, 0))
+    return right.normalized(), fwd.normalized()
+
+
+def _place_backdrop_shapers(lights, c, L, info, cam, back, coll):
+    """Pose the bg_side / bg_pool lights (see the light table above). Energies keep the preset
+    formula; only position, aim and shape are set here."""
+    U.refresh()                    # matrix_world of the lights just made is stale until then
+    right, fwd = _camera_basis(cam, c)
+    key = next((o for o in coll.objects if o.type == "LIGHT" and o.get("bpr_role") == "key"), None)
+    for ob in lights:
+        role = ob.get("bpr_role")
+        if role == "bg_side":
+            # opposite the key: the product's shadow side meets the bright part of the sweep
+            side = -1.0
+            if key is not None and (key.matrix_world.translation - c).dot(right) < 0:
+                side = 1.0
+            ob.location = c + side * right * 2.0 * L + fwd * 1.2 * L + Vector((0, 0, 1.6 * L))
+            aim = c + side * right * 0.7 * L + fwd * 1.0 * L
+            aim.z = info["min"].z
+            ob.rotation_euler = (aim - ob.location).normalized().to_track_quat("-Z", "Y").to_euler()
+            ob["bpr_side"] = "right" if side > 0 else "left"
+        elif role == "bg_pool":
+            ob.data.shape = "ELLIPSE"
+            ob.location = c + fwd * 0.6 * L + Vector((0, 0, 2.6 * L))
+            yaw = math.atan2(fwd.y, fwd.x) - math.pi / 2
+            ob.rotation_euler = (0.0, 0.0, yaw)            # area lights face -Z: straight down
+        # the preset distances (2.8 L side, 2.6 L pool) match these poses, so the preset power holds
+
+
+# ------------------------------------------------------------------ metal reflection cards
+#
+# A metal surface has no diffuse colour: it shows whatever lies in its mirror direction. With the
+# glare guard keeping every light out of that direction (to save the glossy solder mask), pads,
+# shields and shells reflect the grey or black room and read as dull paint: grey-brown on a
+# light top view, black on a dark sweep. Product photographers put a card where the metal looks.
+# Here: area lights in the mirror direction, invisible to the camera and light-linked to the
+# all-metal objects only (INCLUDE set), so the mask, silk and plastic bodies never see them.
+#   top-down (camera elevation > 70°): every flat metal face mirrors straight up. Card A above the
+#     product (1.6 L x 1.1 L, 2 L above) lights pads and leads. Large shields and shells (nickel,
+#     stainless, laser-marked, or >= 0.15 L) get card B instead, smaller and offset toward a frame
+#     corner and tilted, so they show a gradient: one uniform card bleached a 40 mm module shield
+#     flat white and erased its laser marking.
+#   angled views: one strip (1.6 L x 0.3 L) in the mirror direction of the view about the floor
+#     plane (behind the product, opposite the camera), raised 0.6 L so it reflects in the back of
+#     the shields and leaves the front darker; a full-size card there bleached them.
+# Energies are relative to the key (same irradiance logic as the rig, so exposure changes cancel);
+# tuned on a 150 mm board, Blender 5.2, AgX: light top view and dark 3/4 view.
+METAL_FAMILIES_LARGE = ("metal:nickel", "metal:stainless")
+METAL_TOPDOWN_EL = 70.0
+METAL_K_TOP = 0.12          # card A irradiance vs the key
+METAL_K_TOP_B = 0.9         # card B vs card A
+METAL_K_ANGLED = 0.054      # strip vs the key
+
+
+def is_metal_material(m):
+    """Library metals (bpr_family metal:* / pcb_finish:*, solder, gold, laser marking) or any
+    Principled material with Metallic >= 0.5. Board layers (pcb_copper under the mask, mask, silk,
+    FR4) are never metal faces here even when their shader is metallic: lighting the copper under
+    a translucent mask would brighten every trace."""
+    if m is None:
+        return False
+    fam, key = (m.get("bpr_family") or ""), (m.get("bpr_key") or "")
+    if fam.startswith(("metal", "pcb_finish")) or key in ("pcb_solder", "cmp:gold", "cmp:laser_mark"):
+        return True
+    if fam.startswith("pcb_") or key.startswith("pcb_"):
+        return False               # copper under the mask, mask, silk, FR4: part of the board, not a metal face
+    if m.node_tree:
+        b = next((n for n in m.node_tree.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled"), None)
+        if b is not None and not b.inputs["Metallic"].is_linked and b.inputs["Metallic"].default_value >= 0.5:
+            return True
+    return False
+
+
+def metal_objects(objs):
+    """(all-metal objects, large metal objects). Objects mixing metal and plastic slots (a resistor
+    body with tin ends) are left out: a card linked to them greys the black bodies."""
+    out, large = [], []
+    allinfo = U.bbox_info(objs) if objs else None
+    L = max(allinfo["max_dim"], 1e-3) if allinfo else 1.0
+    for o in objs:
+        if o.type != "MESH" or not o.material_slots:
+            continue
+        mats = [s.material for s in o.material_slots]
+        if not all(is_metal_material(m) for m in mats):
+            continue
+        out.append(o)
+        fams = {(m.get("bpr_family") or "") for m in mats if m}
+        keys = {(m.get("bpr_key") or "") for m in mats if m}
+        if fams & set(METAL_FAMILIES_LARGE) or "cmp:laser_mark" in keys or max(o.dimensions) >= 0.15 * L:
+            large.append(o)
+    return out, large
+
+
+def _card(name, coll, size, size_y, spread_deg, loc, aim, energy, receivers, shape="RECTANGLE"):
+    ld = bpy.data.lights.new(name, "AREA")
+    ld.shape, ld.size, ld.size_y = shape, size, size_y
+    ld.spread = math.radians(spread_deg)
+    ld.energy = energy
+    ob = bpy.data.objects.new(name, ld)
+    coll.objects.link(ob)
+    ob.location = loc
+    ob.rotation_euler = (Vector(aim) - Vector(loc)).normalized().to_track_quat("-Z", "Y").to_euler()
+    ob.visible_camera = False
+    ob["bpr_role"] = "metal_card"
+    ob.light_linking.receiver_collection = receivers
+    return ob
+
+
+def add_metal_cards(objs=None, camera=None, scene=None, scale=1.0):
+    """Create the metal reflection cards for this shot (see the block comment above). Re-running
+    replaces them. scale multiplies every card (e.g. 0.8 to keep a laser marking readable).
+    Returns the cards, their receivers and energies; nothing is made when the product has no
+    all-metal object or the rig has no key light."""
+    sc = scene or bpy.context.scene
+    objs = objs or U.product_objects(sc)
+    cam = camera or sc.camera
+    coll = bpy.data.collections.get(rig_name(sc))
+    if coll is None or cam is None:
+        return {"cards": [], "why": "no rig or camera"}
+    for o in [o for o in coll.objects if o.get("bpr_role") == "metal_card"]:
+        bpy.data.objects.remove(o, do_unlink=True)
+    U.refresh()                    # the key and camera may have just been placed
+    metal, large = metal_objects(objs)
+    key = next((o for o in coll.objects if o.type == "LIGHT" and o.get("bpr_role") == "key"), None)
+    if not metal or key is None:
+        return {"cards": [], "why": "no all-metal parts" if not metal else "no key light"}
+    info = U.bbox_info(objs)
+    L = max(info["max_dim"], 1e-3)
+    c = info["center"]
+    dk = max((key.matrix_world.translation - c).length, 1e-4)
+    gk = spread_gain(math.degrees(key.data.spread))
+    cpos = cam.matrix_world.translation
+    view = c - cpos
+    el = math.degrees(math.asin(max(-1.0, min(1.0, -view.normalized().z))))
+    tag = U.shot_tag(sc)
+    cards = []
+    if el >= METAL_TOPDOWN_EL:
+        right, fwd = _camera_basis(cam, c)
+        small = [o for o in metal if o not in large]
+        h = 2.0 * L
+        eA = key.data.energy * (h / dk) ** 2 * gk * METAL_K_TOP * scale
+        if small:
+            a = _card("METAL_card" + tag, coll, 1.6 * L, 1.1 * L, 180, c + Vector((0, 0, h)), c, eA,
+                      link_set(U.scene_collection_name("PL_METAL", sc), small, "INCLUDE"))
+            cards.append(a)
+        if large:
+            locB = c - right * 0.55 * L + fwd * 0.45 * L + Vector((0, 0, h))
+            dB = (locB - c).length
+            b = _card("METAL_card_large" + tag, coll, 0.6 * L, 0.25 * L, 180, locB, c,
+                      eA * (dB / h) ** 2 * METAL_K_TOP_B,
+                      link_set(U.scene_collection_name("PL_METAL_large", sc), large, "INCLUDE"))
+            cards.append(b)
+        mode = "top-down"
+    else:
+        r = Vector((view.x, view.y, -view.z)).normalized()          # mirror of the view about the floor
+        D = 0.6 * view.length
+        loc = c + r * D
+        e = key.data.energy * (D / dk) ** 2 * gk / spread_gain(120) * METAL_K_ANGLED * scale
+        loc = loc + Vector((0, 0, 0.6 * L))
+        cards.append(_card("METAL_card" + tag, coll, 1.6 * L, 0.3 * L, 120, loc, c, e,
+                           link_set(U.scene_collection_name("PL_METAL", sc), metal, "INCLUDE")))
+        mode = "angled"
+    return U.report(mode=mode, camera_elevation=round(el, 1), metal_objects=len(metal), large=len(large),
+                    cards=[{"name": o.name, "energy": round(o.data.energy, 5),
+                            "receivers": len(o.light_linking.receiver_collection.objects)} for o in cards],
+                    note="judge a preview: shields should show a gradient and keep their marking; "
+                         "add_metal_cards(scale=0.8) if they bleach, 1.3 if they stay dull")
 
 
 # ------------------------------------------------------------------ camera-aware rim lighting

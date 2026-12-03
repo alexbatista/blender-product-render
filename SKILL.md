@@ -185,6 +185,14 @@ CAD metal). Matte enclosures default to injection-moulded VDI 30; use FDM when a
 grade 0–45 is available (`finish="vdi21"`); the library has white and black ABS on every
 standard plaque (12, 15 … 45) — offer the grade when the user names a texture.
 
+The backdrop is never a flat colour. Light sweeps fall off diagonally (a backdrop-only
+`BG_side` wash from the side opposite the key: one side ~#F0, the far corner ~#D0). Dark
+sweeps are charcoal, never black (#1F–#26), with a `BG_pool` of light on the floor around the
+product (up to #40–#55). Metals must reflect a source: `build()` adds metal-only reflection
+cards (`add_metal_cards`) so pads, shields and shells read as metal instead of grey or black
+paint. Detail crops (`crop_edge`, `crop_tilt`, `macro`) let the product leave the frame.
+`references/lighting.md` (*Backdrop shapers*, *Metal reflection cards*).
+
 ## General pitfalls
 
 - **`matrix_world` is stale after Python edits** → wrong bboxes. Call `bpr_util.refresh()`.

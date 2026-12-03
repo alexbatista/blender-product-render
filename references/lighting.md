@@ -29,10 +29,10 @@
 | tone_on_tone | as soft_highkey | | | product hue, sat ×0.55, value +0.1 | Base Contrast, +0.8 |
 | macro_detail | softbox az 40 el 55 | weak card | **graze strip el 6°** + rim | #DADAD8 + wash | Base, +0.5 |
 | levitate | 4×3 overhead el 80 | card | rim | #E8E8E6 + wash; product lifted 0.45 L, tilted | Base, +0.8 |
-| dark_rim | — | weak low fill | two rim strips az ±140, top strip | #0C0C0D | Medium High, 0 |
+| dark_rim | — | weak low fill | two rim strips az ±140, top strip; BG_pool | #1F2024 | Medium High, 0 |
 | window_gobo | sun 4300 K through 9 slats | cool card 7000 K | rim | #E6E2DC + wash | Base, +0.5 |
 | flatlay_topdown | overhead az 140 el 65 | overhead card | — | #E3E3E1 + wash | Base, +0.7 |
-| pcb_hero | softbox az 25 el 58 | card | graze el 7°, cool rim 7500 K | #1A1B1D | Base, +0.6 |
+| pcb_hero | softbox az 25 el 58 | card | graze el 7°, cool rim 7500 K; BG_pool | #25272B | Base, +0.6 |
 | pcb_clean | as soft_highkey | | | #DCDCDA | Base, +0.6 |
 
 Kelvin 6500 is neutral in Blender's light temperature; use 4300–5000 for warm, 7000–8000 cool.
@@ -61,6 +61,49 @@ repaints its backdrop (`recolor_backdrop`). `scene="all"` applies to every shot 
 the default for new ones. `scene_theme(sc)` reads a scene's theme (stored tag, else name
 suffix, else preset family) — use it on older files where all shots shared one backdrop
 material (the last build repainted every scene's backdrop).
+
+## Backdrop shapers (gradient, pool)
+
+A backdrop lit only by the product lights reads as paint: symmetric and flat on a light sweep,
+flat black on a dark one. Studio photographs always shape it, so the presets add one
+backdrop-only light (linked to `BPR_BACKDROP_LINK_<shot>`, invisible to the camera):
+
+| Light | Presets | Pose | Effect |
+|---|---|---|---|
+| `BG_side` (role `bg_side`) | soft_highkey, pcb_clean, tone_on_tone, macro_detail, levitate, flatlay_topdown | 2 L to the side **opposite the key**, 1.2 L back, 1.6 L up, aimed at the floor beside/behind the product; 2 × 1.2 L, spread 60° | diagonal falloff, e.g. #F3 top-left → #D6 bottom-right on a 3/4 view; the product's shadow side sits against the bright part |
+| `BG_pool` (role `bg_pool`) | pcb_hero, dark_rim | ellipse 1.8 × 1.4 L, 2.6 L straight above, 0.6 L toward the wall, spread 50° | the floor glows around the product (#40–#55) and falls off to the corners (#2B–#32); cool charcoal backdrop colour |
+
+Dark backdrop colours: `pcb_hero` #25272B, `dark_rim` #1F2024; darker albedos (#1A1B1D,
+#0C0C0D) render as flat black under a dark key. `calibrate_look` targets a dark sweep median of 0.17 and scales
+`BG_pool` to get there (light theme: the overhead `BG_fill`). Measured on a 150 mm board:
+pool 0.6 W made the whole floor mid-grey (#55–#68, no gradient); a smaller, narrower pool at
+0.12 W gave the gradient above.
+
+## Metal reflection cards
+
+Metal has no diffuse colour; it shows what lies in its mirror direction. The glare guard keeps
+every light out of that direction to save the glossy solder mask, so without help pads,
+shields and shells mirror the grey room (top view: grey-brown) or the black room (dark sweep:
+black paint). `bpr_studio.add_metal_cards()` (run by `build()`, `metal_cards=False` to skip)
+places cards there, invisible to the camera and light-linked (INCLUDE) to the **all-metal**
+objects only — mask, silk and plastic bodies never see them:
+
+| View | Cards | Receivers |
+|---|---|---|
+| top-down (camera elevation ≥ 70°) | `METAL_card`: 1.6 × 1.1 L, 2 L above the product, irradiance 0.12 × key | pads, leads, solder, small metal parts |
+| | `METAL_card_large`: 0.6 × 0.25 L, offset toward the top-left of the frame, tilted to the product, 0.9 × card A | shields and shells (nickel, stainless, laser-marked, or ≥ 0.15 L) — the offset draws a gradient on them |
+| angled (3/4, hero, iso) | `METAL_card`: strip 1.6 × 0.3 L, spread 120°, in the mirror of the view about the floor (behind the product), at 0.6 × camera distance, raised 0.6 L; 0.054 × key | all-metal objects |
+
+Why the cards are split this way (150 mm board, Blender 5.2): one card linked to every object with
+a metal slot greyed the black resistor and inductor bodies (they carry tin ends) — mixed
+objects are left out; a single large top card bleached the module shield to flat white and
+erased its laser marking — shields got their own small offset card; a full-size card in the
+3/4 mirror direction did the same — the strip is narrow and raised so only the back of a
+shield catches it and the front stays darker. Trim with `add_metal_cards(scale=0.8 | 1.3)`
+after looking at a preview; markings must stay readable.
+
+The receiver sets name objects, never a collection instancer (see *Light linking* below): for
+PCBO_* instance shots the cards would light the whole instance.
 
 ## Tuning recipes (after the first preview)
 

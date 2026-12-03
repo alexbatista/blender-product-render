@@ -18,6 +18,15 @@ finely textured plastics in white, warm grey and muted pastels with one accent c
 negative space or, conversely, tight macro crops on a fillet, button, port or embossed logo.
 Low-key dark images exist but are the minority (~10 %).
 
+Measured on studio photographs (border and corner medians, sRGB):
+
+| Look | Backdrop | How the skill gets there |
+|---|---|---|
+| high-key | never flat: one side/top #F0–#FB, falling to #C6–#D6 in the opposite corner | `BG_side` wash opposite the key + compositor vignette |
+| low-key | charcoal, slightly cool, never black: wall #1A–#26, floor pool #37–#55, brightest just behind the product | backdrop colour #1F–#26 + `BG_pool` (dark target median 0.17) |
+| metals | shields, pads, shells show a soft highlight with a gradient, markings readable | metal-only reflection cards |
+| crops | many hero images are tight details: the product bleeds off one or two edges, feature on a third, sometimes tilted 10–15° | `crop_edge`, `crop_tilt`, `macro` (focus on the feature) |
+
 ## Categories → preset + shot
 
 | Category (share) | What defines it | Preset | Shot | Reference IDs |

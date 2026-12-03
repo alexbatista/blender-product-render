@@ -35,7 +35,19 @@ a "technical but photographic" look: perspective with 135–200 mm.
 
 hero_34 (35°, el 22°, 85 mm, f/8) · hero_34_left · hero_low (el 6°) · front (0°, el 4°, 135 mm)
 · side_profile (90°) · top_down (el 89.9°) · high_34 (40°, el 45°, 100 mm — PCBs, control
-panels) · dutch_float (roll 14°) · macro (120 mm, f/3.2, deliberately cropped) · back_34 (145°).
+panels) · dutch_float (roll 14°) · macro (120 mm, f/5.6, deliberately cropped) · back_34 (145°)
+· crop_edge (135 mm, f/5.6, lens shift: feature on a third, product leaves the frame) ·
+crop_tilt (120 mm, roll 12°, shifted).
+
+Detail shots (`macro`, `crop_edge`, `crop_tilt`) frame the `focus=` object (a module, a port,
+a logo): the frame is 2.3 × the feature, the focus empty sits on the feature's centre. At 1.6 ×
+and f/3.2 a 40 mm module filled the frame edge to edge and its far half was soft. Without
+`focus=` they frame 0.35 L around the product centre.
+
+`hero_low` on a flat product (height < 0.15 L: a board, a tray) is lifted to 16°: at 6° a
+150 mm board was a sliver filling 6 % of the frame. A new shot scene keeps the aspect of the
+scene it copies (`new_shot` without `aspect=`): the 4:5 default left a wide board in 17 % of an
+upright frame next to 3:2 siblings.
 
 The product front comes from `PRODUCT_ROOT["bpr_front"]` (−Y default). Check it with
 `orientation_sheet()` and fix with `set_front("+Y")` before creating hero cameras.
@@ -45,7 +57,7 @@ The product front comes from `PRODUCT_ROOT["bpr_front"]` (−Y default). Check i
 Scene is in metres, so f-stops behave like a real camera. Approximate total DOF ≈
 2·N·c·s²/f² (N f-number, c 0.03 mm, s distance, f focal length). At 85 mm, 0.45 m, f/8 → ≈ 27 mm:
 a 120 mm product is not fully sharp — use f/11–16 for front-to-back sharpness, or accept a
-gentle falloff on the far corner (looks photographic). Macro at 120 mm, 0.15 m, f/3.2 → ≈ 1 mm:
+gentle falloff on the far corner (looks photographic). Macro at 120 mm, 0.15 m, f/3.2 → ≈ 1 mm (the macro shot defaults to f/5.6):
 place the focus empty exactly on the feature (`focus="<object>"` or a world point) and
 consider `rack_focus` for animation.
 

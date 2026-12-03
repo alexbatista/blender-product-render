@@ -23,13 +23,18 @@ import bpr_util as U
 SHOTS = {
     "hero_34": (35, 22, 85, 8.0, 0, 1.18, "3/4 elevated hero; the default product angle (#11 #29 #45 #55 #183)"),
     "hero_34_left": (-35, 22, 85, 8.0, 0, 1.18, "mirror of hero_34"),
-    "hero_low": (30, 6, 85, 8.0, 0, 1.2, "near eye-level, product feels monumental (#61 #73 #197)"),
+    "hero_low": (30, 6, 85, 8.0, 0, 1.2, "near eye-level, product feels monumental (#61 #73 #197); "
+                 "a flat product (board, tray) is lifted to 16° so its top face still reads"),
     "front": (0, 4, 135, 11.0, 0, 1.25, "straight-on, almost orthographic; spec sheets, glossy-floor shots (#170 #179 #203)"),
     "side_profile": (90, 3, 135, 11.0, 0, 1.25, "silhouette/profile read"),
     "top_down": (0, 89.9, 85, 8.0, 0, 1.2, "flat lay (#13 #14 #53 #85 #120)"),
     "high_34": (40, 45, 100, 8.0, 0, 1.18, "looking down onto the top face; good for PCBs and control panels"),
     "dutch_float": (30, 18, 85, 8.0, 14, 1.3, "tilted dynamic frame for levitating products (#7 #57 #94)"),
-    "macro": (30, 25, 120, 3.2, 0, 1.0, "detail crop with shallow focus (#2 #40 #58 #61 #65 #149 #182 #192)"),
+    "macro": (30, 25, 120, 5.6, 0, 1.0, "detail crop with shallow focus (#2 #40 #58 #61 #65 #149 #182 #192)"),
+    "crop_edge": (35, 30, 135, 5.6, 0, 1.0, "tight off-centre crop: the feature sits on a third and the product "
+                  "bleeds off the frame edge, like a catalogue detail page"),
+    "crop_tilt": (40, 26, 120, 5.6, 12, 1.0, "tilted detail crop (dutch angle) with the product leaving the frame; "
+                  "dynamic catalogue detail"),
     "back_34": (145, 22, 85, 8.0, 0, 1.18, "rear 3/4: ports, labels, wall mount"),
     "iso": (45, 35.264, 100, 8.0, 0, 1.15, "isometric view from above (35.26° elevation, 45° azimuth); "
             "projection='orthographic' gives a true isometric — watch glossy tops (glare guard, exposure_check)"),
@@ -49,6 +54,19 @@ DEFAULT_PROJECTION = "perspective"
 # part must be sharp, so they get no DOF.  Angled ("artistic") shots get DOF by default,
 # and the report reminds the user so they can turn it off or change the f-stop.
 DOC_SHOTS = ("front", "side_profile", "top_down")
+
+# Detail shots are framed on a feature (focus=) instead of the whole product.
+DETAIL_SHOTS = ("macro", "crop_edge", "crop_tilt")
+# Frame width as a multiple of the feature size. 1.6x put a 40 mm module edge to edge, and
+# its far half fell out of focus even at f/3.2: 2.3x leaves the board around it readable.
+DETAIL_FRAME = 2.3
+# Off-centre crops: lens shift puts the feature on a third and lets the product leave the
+# frame without changing the perspective (a moved camera would change the angle instead).
+CROP_SHIFT = {"crop_edge": (0.17, -0.10), "crop_tilt": (-0.15, -0.08)}
+# A flat product seen from 6° is a thin sliver (6 % of the frame on a 150 mm board): hero_low
+# lifts the camera to this elevation when the product height is under FLAT_RATIO of its length.
+FLAT_RATIO = 0.15
+FLAT_LOW_EL = 16.0
 PLAN_TOL_DEG = 8.0
 
 
@@ -80,6 +98,13 @@ def set_front(axis="-Y"):
     return {"front": axis, "azimuth": front_azimuth()}
 ASPECTS = {"4:5": (1080, 1350), "1:1": (1440, 1440), "3:4": (1200, 1600), "16:9": (1920, 1080),
            "9:16": (1080, 1920), "3:2": (1800, 1200), "2:3": (1200, 1800), "4k": (3840, 2160)}
+
+
+def nearest_aspect(rx, ry):
+    """ASPECTS key closest (in log ratio) to a resolution, e.g. a scene's render size."""
+    import math as _m
+    r = rx / max(ry, 1)
+    return min(ASPECTS, key=lambda k: abs(_m.log((ASPECTS[k][0] / ASPECTS[k][1]) / r)))
 
 
 def list_shots():
@@ -159,6 +184,7 @@ def create(shot="hero_34", target=None, name=None, lens=None, fstop=None, az=Non
         raise ValueError("projection must be 'perspective' or 'orthographic'")
     ortho = projection.startswith("ortho")
     a0, e0, l0, f0, r0, m0, _ = SHOTS[shot]
+    el_given = el is not None
     az = a0 if az is None else az
     el = e0 if el is None else el
     lens = l0 if lens is None else lens
@@ -174,6 +200,12 @@ def create(shot="hero_34", target=None, name=None, lens=None, fstop=None, az=Non
     U.refresh()
     info = U.bbox_info(objs)
     c = info["center"]
+    if shot == "hero_low" and not el_given and info["size"].z < FLAT_RATIO * info["max_dim"]:
+        el = max(el, FLAT_LOW_EL)
+        if margin == m0:
+            margin = 1.06
+    if shot in CROP_SHIFT and tuple(shift) == (0.0, 0.0):
+        shift = CROP_SHIFT[shot]
     name = name or f"CAM_{shot}{U.shot_tag()}"
     cams = U.scene_collection_name("CAMERAS")
     cd = bpy.data.cameras.get(name) or bpy.data.cameras.new(name)
@@ -189,7 +221,7 @@ def create(shot="hero_34", target=None, name=None, lens=None, fstop=None, az=Non
     cd.clip_start = max(info["max_dim"] / 200.0, 1e-4)
     cd.clip_end = max(info["max_dim"] * 200.0, 10.0)
     direction = U.spherical(Vector(), 1.0, front_azimuth() + az, el).normalized()
-    if shot == "macro" and margin == 1.0:
+    if shot in DETAIL_SHOTS and margin == 1.0:
         # Frame the detail, not the product: aim at the focus feature and fill ~1.6× its size,
         # but never closer than the product's own bounding box allows (a camera inside the part
         # renders white) nor than a lens-proportional close-focus distance.
@@ -201,7 +233,7 @@ def create(shot="hero_34", target=None, name=None, lens=None, fstop=None, az=Non
         else:
             aim, feat = c, info["max_dim"] * 0.35
         fov = 2 * math.atan(18.0 / lens)
-        dist = max(feat * 1.6 / 2 / math.tan(fov / 2), lens / 1000.0 * 1.2)
+        dist = max(feat * DETAIL_FRAME / 2 / math.tan(fov / 2), lens / 1000.0 * 1.2)
         cam.location = aim + direction * dist
         for _ in range(60):   # step back until outside the product's bbox (plus a small gap)
             p = cam.location
@@ -218,13 +250,13 @@ def create(shot="hero_34", target=None, name=None, lens=None, fstop=None, az=Non
         cam.rotation_euler.rotate_axis("Z", math.radians(roll))
     if ortho:
         # keep the perspective-fitted direction, back off for safe clipping, fit by scale
-        fit_objs = U.resolve_objects(focus) if (shot == "macro" and isinstance(focus, str)
+        fit_objs = U.resolve_objects(focus) if (shot in DETAIL_SHOTS and isinstance(focus, str)
                                                 and bpy.data.objects.get(focus)) else objs
         cam.location = c + direction * max(info["diag"] * 3.0, 0.05)
         U.look_at(cam, c)
         if roll:
             cam.rotation_euler.rotate_axis("Z", math.radians(roll))
-        scale = _fit_ortho(cam, fit_objs, margin * (1.6 if shot == "macro" and margin == 1.0 else 1.0))
+        scale = _fit_ortho(cam, fit_objs, margin * (DETAIL_FRAME if shot in DETAIL_SHOTS and margin == 1.0 else 1.0))
         # Parallel rays that *start* below the floor never hit it (black band at the frame
         # bottom on low angles). Back the camera off along its view axis until the lowest ray
         # origin is above the floor; bpr_studio then extends the sweep to reach the camera.
@@ -248,7 +280,7 @@ def create(shot="hero_34", target=None, name=None, lens=None, fstop=None, az=Non
             fe.location = U.bbox_info([bpy.data.objects[focus]])["center"]
         elif focus is not None and not isinstance(focus, str):
             fe.location = Vector(focus)
-        elif shot == "macro":
+        elif shot in DETAIL_SHOTS:
             # nearest bbox corner region to the camera: crisp leading edge, soft fall-off behind
             near = min((Vector((x, y, z)) for x in (info["min"].x, info["max"].x)
                         for y in (info["min"].y, info["max"].y) for z in (info["min"].z, info["max"].z)),

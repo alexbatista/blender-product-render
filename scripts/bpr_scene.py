@@ -194,6 +194,11 @@ def new_shot(name, source="preset", shot="hero_34", preset=None, reference=None,
     preset = preset or src.get("bpr_preset") or "soft_highkey"
     rep = {"scene": sc.name, "shot": tag, "source": source, "linked_collections": [c.name for c in colls],
            "layer_states_copied": changed, "product_size_mm": round(new_size * 1000, 1)}
+    if not aspect:
+        # keep the source's frame shape: a new view of a wide board in the 4:5 default left the
+        # board in 17 % of an upright frame next to its 3:2 siblings
+        aspect = C.nearest_aspect(src.render.resolution_x, src.render.resolution_y)
+        rep["aspect"] = f"{aspect} (from {src.name})"
     with scene_context(sc):
         if aspect:
             C.set_aspect(aspect)
