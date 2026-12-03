@@ -30,8 +30,12 @@ that looks photographed:
   staggered, eased), float/bob loop, light sweep, reveal from dark, LED pulse.
 - **Reference-image mode** — analyse a picture you like (backdrop, fill, offset, contrast, key
   side, floating), get a recipe, apply it, and compare your render side by side.
-- **Rendering** — preview/final/hero/animation modes, AgX looks, GPU auto-detect, background
-  render jobs that never freeze your Blender session.
+- **Look-dev without references** — exposure and backdrop calibrated per shot to targets
+  measured on approved renders, False Color checks, per-shot compositor (LED glow, vignette).
+- **Rendering** — preview/final/hero/animation modes, AgX looks, GPU auto-detect, a render
+  queue in a background process that never freezes your Blender session.
+- **Resumable phases** — the pipeline runs in eight phases you can call one at a time, with
+  progress reports, background runs for heavy steps, checkpoints and state saved in the .blend.
 
 Validated on **Blender 5.2 LTS** (works on 4.2+), Windows, with Cycles/OptiX.
 
@@ -46,7 +50,7 @@ blender-product-render/
 ├── references/       # deeper docs Claude loads on demand (mesh prep, PCB, materials, lighting, camera,
 │                     #   animation, render, Blender 5 notes, visual language, reference index)
 ├── assets/
-│   └── PCB Materials/  # bundled Blender asset library (158 materials) — installed into Blender
+│   └── PCB Materials/  # bundled Blender asset library (174 materials) — installed into Blender
 └── evals/            # test prompts + graders (input files not included)
 ```
 
@@ -106,7 +110,8 @@ folder — `<Documents>/Blender/Asset Libraries/PCB Materials/`, next to Blender
 registered in **Preferences → File Paths → Asset Libraries** as *PCB Materials*.
 
 - **Automatically**: the first time the skill asks Blender for a material it checks the library
-  and installs or updates it (older copies are kept in `_backup/`).
+  and installs or updates it (older copies are kept in `<Documents>/Blender/Asset Library Backups/`,
+  outside the library so the Asset Browser never lists a material twice).
 - **By hand, right after installing the skill** (recommended for Option A):
 
   ```bash
@@ -123,59 +128,110 @@ registered in **Preferences → File Paths → Asset Libraries** as *PCB Materia
 Upload the zipped folder through the Skills API (requires the code execution tool) and make the
 `scripts/` folder available to the Blender process your agent controls.
 
-## Phases
+## How to use it
 
-The pipeline runs in eight resumable phases — `prepare`, `organize`, `geometry`, `shading`,
-`stage`, `lookdev`, `animate`, `render` — recorded in a ledger stored inside the .blend
-(`BPR_STATE` text datablock). Each call returns within ~30 s with progress and what comes next,
-so a raw import with thousands of objects no longer runs as one silent multi-hour call; heavy
-phases can run in a separate Blender process (`run_background`) that reports its step and ETA
-and writes a checkpoint (`<name>_bpr_NN_<phase>.blend`). Call one phase at a time:
+You talk to Claude; Claude drives Blender. The work is split into **eight phases**, and you
+can run them all in a row or one at a time:
 
-> "/blender-product-render status" · "/blender-product-render shading" · "continua de onde parou"
+| Phase | What happens | What Claude may ask you |
+|---|---|---|
+| `prepare` | inspects the file, installs/updates the material library, removes the file's own cameras/lights and resets render settings, imports the model if you gave a file, converts to metres / Z-up / grounded | whether to save or work on a copy, if the file has unsaved changes |
+| `organize` | names and structures a raw import: boards, copper layers, vias, silk, components by category, enclosure parts (Housing, Cover_Front, LightPipe, Screw_…) | run or skip (skip = keep your own tree), product name, and for heavy files whether to join layers |
+| `geometry` | mesh repair, normals, splitting metal from plastic on merged connectors, logo inlays, smoothing, layer stack, solder fillets, z-fighting removal, final Shade Smooth pass | which merged connectors to split |
+| `shading` | materials from the bundled library (mask, finish, silk, component bodies, enclosure plastics/metals) | injection-moulded, FDM or SLA; colours/finishes if you care |
+| `stage` | product front, camera, background theme, studio lights and backdrop, extra shots | the front (only when unclear), light or dark background |
+| `lookdev` | exposure and backdrop calibrated per shot, False Color / veil checks, compositor finish (LED glow, vignette) | — (Claude shows you the previews) |
+| `animate` | turntable, orbit, exploded view, float… built by hand with `bpr_anim` | what the film should show |
+| `render` | final renders as a queue, one shot at a time | **always** asks before rendering |
+
+### Starting
+
+Open your model in Blender (with the MCP add-on running) and ask, in your own words:
+
+> "Faz um hero de estúdio dessa placa." · "Render this enclosure, white injection-moulded plastic, light background."
+
+Claude starts at `prepare` and stops after each phase with a short summary and what comes
+next. Say *"run everything"* / *"faz tudo"* to let it go through without stopping (it still
+stops for the questions in the table above).
+
+### Calling one phase
+
+```
+/blender-product-render status       where the file stands: done / pending / stale phases, next phase
+/blender-product-render              continue from the next phase
+/blender-product-render shading      just that phase (Claude says if an earlier one is missing)
+/blender-product-render redo geometry
+```
+
+Plain words work too: *"só o shading de novo, agora com PLA preto"*, *"refaz as normais"*,
+*"adiciona uma vista isométrica"* (a new shot is a new scene; it never moves an existing camera).
+
+### Long jobs and feedback
+
+Every step reports progress: Claude tells you the phase, the step, how many objects are done
+and an ETA, at least every couple of minutes.
+
+- Steps that loop over objects (mesh repair, normals, smoothing) run in batches; each call to
+  Blender returns within ~30 s and the next one continues where it stopped.
+- Steps that cannot be split (organize, solder, inlays, merged-part search, normalise) are not
+  run inside your open Blender on files with more than 2000 objects — that is what used to
+  freeze Blender for hours. Claude runs them in a **separate background Blender** on a copy of
+  your file instead; your session stays usable. **Don't edit the model while it runs** — the
+  result is a new file, not merged back. When it finishes, Claude asks before opening it.
+
+### Progress is saved in the .blend
+
+The state of every phase lives inside the file (a text datablock named `BPR_STATE`), so you
+can close Blender, come back tomorrow, or start a new chat and say *"continua de onde parou"*.
+
+- **Checkpoints** — after `prepare`, `organize` and `geometry` a copy is saved next to your file:
+  `<name>_bpr_01_prepare.blend`, `<name>_bpr_02_organize.blend`, `<name>_bpr_03_geometry.blend`.
+  `prepare` and `organize` cannot run twice on the same scene; redoing them reopens the
+  checkpoint saved before them (Claude asks first).
+- **Stale phases** — running a phase again marks the later ones as *stale* (e.g. redoing
+  `geometry` after `shading`), so they are re-checked instead of trusted.
+- **Hand edits** — if you change the mesh yourself, `status` warns that the model no longer
+  matches what the phases recorded; tell Claude what you changed.
+
+### Files it creates next to your .blend
+
+| Path | What |
+|---|---|
+| `<name>_bpr_NN_<phase>.blend` | checkpoints (and `…_partial.blend` when a background phase stopped at a question or an error) |
+| `_bpr_jobs/` | copies, configs and logs of background phases (safe to delete when nothing runs) |
+| `_bpr_preview/` | look-dev previews: orientation sheet, False Color and view images |
+| `renders/` | final renders (default output folder) |
+
+### Under the hood
+
+The phases are `scripts/bpr_phases.py` (runner) and `scripts/bpr_state.py` (ledger); each
+phase's steps, options and questions are documented in `stages/<phase>.md`.
 
 ```python
+import sys; sys.path.insert(0, r"<path>/blender-product-render/scripts")
 import bpr_phases as PH
 PH.status()                                   # where the file stands, next phase, drift
-r = PH.run("geometry")                        # again while r["status"] == "running"
-r = PH.run("shading", answers={"process": "fdm"})
-job = PH.run_background("organize", answers={"organize": "run"}); PH.job_status(job)
+PH.plan("geometry")                           # steps, object count, interactive or background
+r = PH.run("geometry")                        # call again while r["status"] == "running"
+r = PH.run("shading", answers={"process": "fdm"})        # reply to a question (r["ask"])
+job = PH.run_background("organize", answers={"organize": "run"})
+PH.job_status(job)                            # step, done/total, ETA, errors
+PH.open_result(job, confirmed=True)           # open the checkpoint it wrote
 ```
 
-## Quick start (what Claude does under the hood)
-
-The phases call these functions; each can still be used on its own for a targeted fix:
+Every step is still a plain function you can call on its own for a targeted fix:
 
 ```python
-import sys, importlib
-sys.path.insert(0, r"<path>/blender-product-render/scripts")
-import bpr_inspect, bpr_normalize, bpr_pcb, bpr_camera, bpr_studio, bpr_render
-
-bpr_inspect.run()                                  # read-only report
-bpr_normalize.run(kind="pcb")                      # metres, Z-up, grounded
-bpr_pcb.classify()
-import bpr_mesh, bpr_normals
-bpr_mesh.analyze(); bpr_mesh.repair()             # check + weld/clean the tessellation
-bpr_normals.fix_normals()                         # orient every shell outward before shading
-bpr_mesh.smooth()                                 # per-object modifier stack (BPR_*)
-bpr_pcb.assign_materials(finish="ENIG", mask="green")
-bpr_pcb.fix_layer_stack(); bpr_pcb.add_solder(); bpr_pcb.organize()
-bpr_camera.create("high_34")
-bpr_studio.build("pcb_hero")
-bpr_render.configure("final")
-bpr_render.background(output=r"C:/renders/board_####.png")   # renders in a separate process
+import bpr_mesh, bpr_normals, bpr_pcb, bpr_studio, bpr_render
+bpr_mesh.repair("Housing"); bpr_normals.fix_normals("Housing")
+bpr_pcb.add_solder(); bpr_mesh.ensure_smooth()   # run ensure_smooth after any geometry edit
+bpr_studio.scale_lights(0.8, "key")
+bpr_render.exposure_check(r"C:/tmp/fc.png")
 ```
-
-You normally don't type this — just ask Claude, e.g.:
-
-> "Abre o florence.blend, deixa a placa com máscara verde e ENIG, coloca solda e faz um hero de estúdio."
-> "Import Case final.obj from Fusion, injection-moulded white plastic, high-key hero and a macro on the logo."
-> "Make an 8 s seamless turntable and an exploded view of the enclosure."
-> "Here is a reference picture — light and frame my product like this."
 
 ## Notes
 
-- `SKILL.md` mentions the author's workstation path as an example install location; any path
-  works as long as Blender can import `scripts/`.
+- Any install path works as long as Blender can import `scripts/` (and find `assets/`).
+- Tests: `blender -b --factory-startup --python tests/run_tests.py` (synthetic scenes only).
 - Eval cases under `evals/` reference input files that are not part of the repository.
 - Only install skills from sources you trust: skills can run code on your machine.
