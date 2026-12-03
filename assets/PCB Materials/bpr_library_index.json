@@ -1,6 +1,6 @@
 {
  "id": "bpr-pcb-materials",
- "version": "2026.11.30.1",
+ "version": "2026.12.03.1",
  "blend": "PCB Materials.blend",
  "materials": {
   "enc:abs_black_glossy": {
@@ -2326,13 +2326,14 @@
    "catalog": "PCB/Solder",
    "tags": [
     "florence",
-    "project-tuned"
+    "project-tuned",
+    "satin"
    ],
    "family": "pcb_solder",
    "color": [
-    0.82,
-    0.82,
-    0.8
+    0.72,
+    0.72,
+    0.7
    ]
   },
   "legacy:stackup": {

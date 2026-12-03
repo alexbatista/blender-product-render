@@ -53,6 +53,30 @@ def test_tin_is_matte_and_grainy():
     assert p.inputs["Normal"].is_linked and p.inputs["Normal"].links[0].from_node.type == "BUMP"
 
 
+def test_solder_is_satin_and_grainy():
+    path = os.path.join(L.BUNDLED_DIR, L.LIB_NAME + ".blend")
+    with bpy.data.libraries.load(path, link=False) as (src, dst):
+        dst.materials = ["Solder SAC305 (reflowed)"]
+    m = dst.materials[0]
+    p = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    rs = p.inputs["Roughness"]
+    assert rs.is_linked and rs.links[0].from_node.inputs["To Min"].default_value >= 0.28
+    grain = p.inputs["Normal"].links[0].from_node
+    assert grain.type == "BUMP" and grain.inputs["Height"].links[0].from_node.type == "TEX_VORONOI"
+    assert grain.inputs["Normal"].is_linked, "ripple bump should feed the grain bump"
+    # the fallback builder makes the same shading
+    import bpr_materials as M
+    use = M.USE_LIBRARY
+    M.USE_LIBRARY = False
+    try:
+        import bpr_pcb as P
+        b = P.solder_material()
+    finally:
+        M.USE_LIBRARY = use
+    pb = next(n for n in b.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    assert pb.inputs["Roughness"].is_linked and b["bpr_family"] == "pcb_solder"
+
+
 def test_bundled_library_has_no_duplicate_materials():
     path = os.path.join(L.BUNDLED_DIR, L.LIB_NAME + ".blend")
     with bpy.data.libraries.load(path, link=False) as (src, dst):

@@ -235,13 +235,14 @@ def fr4_material():
 
 
 def solder_material():
-    """Lead-free SAC solder: bright but satin, with a faint frosted grain."""
+    """Reflowed lead-free SAC solder: satin and finely grainy, not a mirror
+    (bpr_library.satin_solder holds the shading and its reasons)."""
+    import bpr_library as L
     mat, nt, out = U.new_material("PCB_Solder")
-    tc = U.node(nt, "ShaderNodeTexCoord", (-1400, 0))
-    b = U.principled(nt, (200, 0), **{"Base Color": (0.82, 0.82, 0.80, 1), "Metallic": 1.0, "Roughness": 0.2})
-    bump = M._micro_bump(nt, tc, 20e-6, 0.12, 1e-6, kind="noise")
-    M._finish(nt, b, out, bump)
-    mat["bpr_family"] = "pcb_solder"
+    U.node(nt, "ShaderNodeTexCoord", (-1400, 0))
+    b = U.principled(nt, (200, 0), **{"Base Color": (0.72, 0.72, 0.70, 1), "Metallic": 1.0, "Roughness": 0.36})
+    M._finish(nt, b, out)
+    L.satin_solder(mat)
     return mat
 
 

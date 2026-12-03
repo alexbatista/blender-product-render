@@ -9,7 +9,7 @@
 | Solder mask (LPI) | 10–30 µm over copper | pigmented, semi-translucent film; glossy/satin/matte | `PCB_Mask_<colour>_<finish>` |
 | Surface finish | ENIG 3–6 µm Ni + 0.05 µm Au; HASL uneven 1–40 µm | ENIG satin gold, HASL lumpy bright tin, OSP copper | `PCB_Finish_<finish>` |
 | Silkscreen | 10–25 µm ink | matte white epoxy, slightly raised | `PCB_Silk_<colour>` |
-| Solder joints | fillet 0.05–0.4 mm | bright satin SAC alloy, concave meniscus | `PCB_Solder` |
+| Solder joints | fillet 0.05–0.4 mm | satin, finely grainy SAC alloy (not a mirror), concave meniscus | `PCB_Solder` (`satin_solder`) |
 
 Why traces show through mask: the film transmits part of the light diffusely. Over copper
 (bright) more comes back than over bare FR4 (dark), so traces read lighter/warmer. The mask

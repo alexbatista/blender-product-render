@@ -818,6 +818,78 @@ def matte_tin(mat, color=None, roughness=None, grain_um=None, grain_strength=Non
     return {"material": mat.name, **c}
 
 
+# ------------------------------------------------------------------ lead-free solder joints
+
+# Reflowed SAC305 (Sn96.5 Ag3.0 Cu0.5) does not freeze into the bright mirror of eutectic SnPb:
+# it solidifies over a few degrees, tin dendrites grow first and Ag3Sn / Cu6Sn5 platelets sit
+# between them, so the joint surface is satin and finely grainy (IPC-A-610 accepts this "dull,
+# grainy" look for lead-free). Rendered as a smooth metal at roughness 0.2 every fillet mirrors
+# the softboxes like a ball bearing. Three scales reproduce it:
+#   - roughness 0.30-0.44 driven by noise at ~0.15 mm: the patchy sheen across one fillet;
+#   - a Voronoi grain bump at ~25 µm: the dendrite cells seen at macro distance;
+#   - a weak noise ripple at ~0.25 mm: the cooling undulation along the meniscus.
+# Base colour stays a little darker and warmer than the tin plating next to it.
+SOLDER_KEYS = ("pcb_solder",)
+SATIN_SOLDER = {"color": (0.72, 0.72, 0.70), "roughness": (0.30, 0.44), "mottle_mm": 0.15,
+                "grain_um": 25.0, "grain_strength": 0.35, "ripple_mm": 0.25, "ripple_strength": 0.12}
+
+
+def satin_solder(mat, **over):
+    """Rebuild the shading of a solder material as reflowed lead-free solder (see the block comment
+    above); keyword arguments override SATIN_SOLDER. Keeps a Bevel node if there is one."""
+    c = dict(SATIN_SOLDER)
+    c.update({k: v for k, v in over.items() if v is not None and k in c})
+    nt = mat.node_tree
+    p = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    for n in list(nt.nodes):
+        if n.name.startswith("BPR_solder_") or (n.type in ("BUMP", "TEX_NOISE", "TEX_VORONOI", "MAP_RANGE")):
+            nt.nodes.remove(n)
+    p.inputs["Base Color"].default_value = (*c["color"], 1.0)
+    p.inputs["Metallic"].default_value = 1.0
+    tc = next((n for n in nt.nodes if n.type == "TEX_COORD"), None) or nt.nodes.new("ShaderNodeTexCoord")
+    bevel = next((n for n in nt.nodes if n.type == "BEVEL"), None)
+    L = nt.links
+
+    def new(kind, name):
+        n = nt.nodes.new(kind); n.name = "BPR_solder_" + name
+        return n
+
+    mottle = new("ShaderNodeTexNoise", "mottle")
+    mottle.inputs["Scale"].default_value = 1.0 / (c["mottle_mm"] / 1000.0)
+    mottle.inputs["Detail"].default_value = 3.0
+    rough = new("ShaderNodeMapRange", "roughness")
+    rough.inputs["To Min"].default_value, rough.inputs["To Max"].default_value = c["roughness"]
+    ripple = new("ShaderNodeTexNoise", "ripple")
+    ripple.inputs["Scale"].default_value = 1.0 / (c["ripple_mm"] / 1000.0)
+    ripple.inputs["Detail"].default_value = 1.5
+    b1 = new("ShaderNodeBump", "ripple_bump")
+    b1.inputs["Strength"].default_value = c["ripple_strength"]
+    b1.inputs["Distance"].default_value = c["ripple_mm"] / 1000.0 * 0.05
+    grain = new("ShaderNodeTexVoronoi", "grain")
+    grain.inputs["Scale"].default_value = 1.0 / (c["grain_um"] * 1e-6)
+    b2 = new("ShaderNodeBump", "grain_bump")
+    b2.inputs["Strength"].default_value = c["grain_strength"]
+    b2.inputs["Distance"].default_value = c["grain_um"] * 1e-6 * 0.1
+    for n in (mottle, ripple, grain):
+        L.new(tc.outputs["Object"], n.inputs["Vector"])
+    L.new(mottle.outputs["Fac"], rough.inputs["Value"])
+    L.new(rough.outputs["Result"], p.inputs["Roughness"])
+    L.new(ripple.outputs["Fac"], b1.inputs["Height"])
+    if bevel is not None:
+        L.new(bevel.outputs["Normal"], b1.inputs["Normal"])
+    L.new(b1.outputs["Normal"], b2.inputs["Normal"])
+    L.new(grain.outputs["Distance"], b2.inputs["Height"])
+    L.new(b2.outputs["Normal"], p.inputs["Normal"])
+    for i, n in enumerate((mottle, rough, ripple, b1, grain, b2)):
+        n.location = (p.location.x - 700 + 180 * (i % 2), p.location.y - 250 - 200 * (i // 2))
+    mat["bpr_family"] = "pcb_solder"
+    if mat.asset_data:
+        mat.asset_data.tags.new("satin", skip_if_exists=True)
+        mat.asset_data.description = ("Reflowed lead-free SAC305: satin, finely grainy (dendrite cells), "
+                                      "patchy sheen; not a mirror.")
+    return {"material": mat.name, **c}
+
+
 # ------------------------------------------------------------------ library content
 
 def _spec():
@@ -1210,6 +1282,12 @@ def _build(project_blend, previews, preview_dir):
             matte_tin(m)
             index[key] = _index_entry(m, key, index[key]["catalog"])
             report.setdefault("matte_tin", []).append(m.name)
+    for key in SOLDER_KEYS:
+        if key in index:
+            m = bpy.data.materials[index[key]["name"]]
+            satin_solder(m)
+            index[key] = _index_entry(m, key, index[key]["catalog"])
+            report.setdefault("satin_solder", []).append(m.name)
     merged = dedupe_library(DEDUPE_PREFER)
     if merged:
         report["merged_duplicates"] = merged

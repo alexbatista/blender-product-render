@@ -101,6 +101,20 @@ softboxes like chrome. `bpr_library.matte_tin(mat)` (applied to `cmp:metal_tin` 
 by the fallback builder): base 0.66 grey, roughness 0.50–0.66 driven by ~0.12 mm noise (mottled
 sheen), Voronoi grain bump of ~35 µm cells (the speckle seen in macro photos).
 
+### Reflowed lead-free solder (joints, fillets)
+
+SAC305 (Sn96.5 Ag3.0 Cu0.5) solidifies over a few degrees: tin dendrites grow first and Ag3Sn /
+Cu6Sn5 platelets fill the gaps, so a good lead-free joint is satin and finely grainy, not the
+mirror of eutectic SnPb (IPC-A-610 accepts the dull, grainy look). At roughness 0.2 every fillet
+mirrors the softboxes like a ball bearing and draws the eye away from the parts.
+`bpr_library.satin_solder(mat)` (applied to `pcb_solder` by `build()` and by
+`bpr_pcb.solder_material()`): base 0.72 grey, a little darker and warmer than the tin plating
+beside it; roughness 0.30–0.44 driven by ~0.15 mm noise (patchy sheen along one fillet); a
+weak noise ripple at ~0.25 mm (cooling undulation of the meniscus) chained into a Voronoi grain
+bump of ~25 µm cells (dendrite texture, visible in macro shots at full resolution). Override any
+value with keyword arguments, e.g. `satin_solder(m, roughness=(0.25, 0.38))` for a brighter
+no-clean finish.
+
 ### Why SSS on light plastics
 
 White/pastel ABS/PC scatter light a few mm under the surface; the terminator becomes soft and
