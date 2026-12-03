@@ -265,7 +265,7 @@ def _analyse_object(o, product_center, apply, samples=12, agree=0.8, weld=None):
 
 
 def fix_normals(target=None, apply=True, smooth_angle=30.0, clear_custom=True, only_changed_smoothing=True,
-                samples=12, verify=True, verify_threshold=0.02):
+                samples=12, verify=True, verify_threshold=0.02, center=None):
     """Orient every shell outward (see module doc). Returns per-object stats for flipped objects.
 
     smooth_angle: crease angle for re-derived smooth shading (None keeps current shading).
@@ -273,11 +273,16 @@ def fix_normals(target=None, apply=True, smooth_angle=30.0, clear_custom=True, o
     shading elsewhere).
     samples: faces per shell used for the ray-parity vote (largest first).
     verify: after fixing, audit with a 6-direction ray grid; objects whose visible back-face
-    share exceeds `verify_threshold` are re-run with 4× the samples, then audited again.
+    share exceeds `verify_threshold` are re-run with 4× the samples, then audited again
+    (`verify_normals`).
+    center: product centre used by the open-shell fallback (shells face away from it). Default:
+    the centre of the target objects. Pass the whole product's centre when fixing it in
+    batches (bpr_phases does), otherwise each batch would point its plates away from its own
+    centre instead of the product's.
     """
     objs = [o for o in U.resolve_objects(target) if o.type == "MESH" and not o.name.startswith("STUDIO_")]
     U.refresh()
-    pc = U.bbox_info(objs)["center"]
+    pc = Vector(center) if center is not None else U.bbox_info(objs)["center"]
     changed, totals = [], {"objects": len(objs), "objects_changed": 0, "faces_flipped": 0, "open_shells": 0}
     for o in objs:
         if o.data.users > 1 and apply:
@@ -296,19 +301,32 @@ def fix_normals(target=None, apply=True, smooth_angle=30.0, clear_custom=True, o
         elif apply and not only_changed_smoothing and smooth_angle is not None:
             _smooth_by_angle(o.data, smooth_angle)
     changed.sort(key=lambda r: -r[1])
-    audit = None
-    if apply and verify:
-        audit = audit_normals(objs)
-        redo = [bpy.data.objects[n] for n, bad, hits in audit["worst"]
-                if hits >= 10 and bad / hits > verify_threshold and n in bpy.data.objects]
-        if redo:
-            for o in redo:
-                _analyse_object(o, pc, True, samples=samples * 4)
-            audit = audit_normals(objs)
-            audit["re_run"] = [o.name for o in redo]
+    audit = verify_normals(objs, center=pc, samples=samples, threshold=verify_threshold) \
+        if apply and verify else None
     return U.report(applied=apply, totals=totals, audit=audit,
                     changed_top=[{"object": n, "flipped": f, "faces": t, "shells_reversed": r, "shells": s}
                                  for n, f, t, r, s in changed[:25]])
+
+
+def verify_normals(target=None, center=None, samples=12, threshold=0.02):
+    """Audit (audit_normals) and re-run the objects whose visible back-face share exceeds
+    `threshold` with 4x the samples, then audit again. fix_normals(verify=True) calls it on its
+    own targets; a batched run calls fix_normals(verify=False) per batch and this once on the
+    whole product, because the audit's ray grid covers the product as a whole (an object hidden
+    behind another batch's object is only judged correctly when both are in the BVH)."""
+    objs = target if isinstance(target, list) and target and not isinstance(target[0], str) \
+        else [o for o in U.resolve_objects(target) if o.type == "MESH" and not o.name.startswith("STUDIO_")]
+    U.refresh()
+    pc = Vector(center) if center is not None else U.bbox_info(objs)["center"]
+    audit = audit_normals(objs)
+    redo = [bpy.data.objects[n] for n, bad, hits in audit["worst"]
+            if hits >= 10 and bad / hits > threshold and n in bpy.data.objects]
+    if redo:
+        for o in redo:
+            _analyse_object(o, pc, True, samples=samples * 4)
+        audit = audit_normals(objs)
+        audit["re_run"] = [o.name for o in redo]
+    return audit
 
 
 def audit_normals(target=None, grid=120, ignore_classes=("MASK", "SILK")):

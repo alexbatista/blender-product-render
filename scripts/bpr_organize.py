@@ -888,7 +888,9 @@ def organize_board(board, objs, cls, root, join_layers=False, join_components=Tr
     groups = _group_bodies(board, bodies)
     comp_root = _coll(name("Components"), bcoll) if groups else None
     named = {}
-    for g in groups:
+    for gi, g in enumerate(groups):
+        if gi % 50 == 0:
+            U.progress(f"organize: {board.name} components", gi, len(groups))
         cat, base = classify_component(g, board)
         g_side = "T" if np.mean([x["d1"] + x["d2"] for x in g]) >= 0 else "B"
         named.setdefault((cat, base), []).append((g, g_side))
@@ -1289,6 +1291,7 @@ def organize(target=None, product_name=None, boards=None, join_layers=False, joi
             and o.get("bpr_role") not in U.SETUP_ROLES
             and not any(c.name.lower().startswith(("studio", "lights", "camera", "rig")) for c in o.users_collection)]
     t_objs = len(objs)
+    U.progress("organize: finding boards", 0, t_objs)
     found, rest, cls = find_boards(objs, boards)
     plan = {"objects": t_objs, "boards": [{"name": b.name, "prefix": b.prefix, "objects": len(l),
                                             "normal": [round(x, 3) for x in b.n]} for b, l in found],
@@ -1304,11 +1307,13 @@ def organize(target=None, product_name=None, boards=None, join_layers=False, joi
     reps = []
     if found:
         broot = _coll("Boards", root)
-        for b, lst in found:
+        for bi, (b, lst) in enumerate(found):
+            U.progress(f"organize: board {b.name}", bi, len(found), objects=len(lst))
             reps.append(organize_board(b, lst, cls, broot, join_layers=join_layers, join_components=join_components))
     enc = {}
     review = []
     if rest:
+        U.progress("organize: enclosure", len(found), len(found), objects=len(rest))
         for o in rest:
             o["src_name"] = o.get("src_name", o.name)
         parts = split_loose(rest) if split else rest

@@ -39,8 +39,10 @@ Validated on **Blender 5.2 LTS** (works on 4.2+), Windows, with Cycles/OptiX.
 
 ```
 blender-product-render/
-├── SKILL.md          # what Claude reads: workflow, rules, checklists
+├── SKILL.md          # what Claude reads: execution model, phases, rules (router)
+├── stages/           # one file per phase: steps, questions, options, pitfalls, checklists
 ├── scripts/          # bpy modules (bpr_*.py) Claude runs inside Blender
+│                     #   bpr_state (ledger in the .blend) + bpr_phases (resumable phase runner)
 ├── references/       # deeper docs Claude loads on demand (mesh prep, PCB, materials, lighting, camera,
 │                     #   animation, render, Blender 5 notes, visual language, reference index)
 ├── assets/
@@ -121,7 +123,28 @@ registered in **Preferences → File Paths → Asset Libraries** as *PCB Materia
 Upload the zipped folder through the Skills API (requires the code execution tool) and make the
 `scripts/` folder available to the Blender process your agent controls.
 
+## Phases
+
+The pipeline runs in eight resumable phases — `prepare`, `organize`, `geometry`, `shading`,
+`stage`, `lookdev`, `animate`, `render` — recorded in a ledger stored inside the .blend
+(`BPR_STATE` text datablock). Each call returns within ~30 s with progress and what comes next,
+so a raw import with thousands of objects no longer runs as one silent multi-hour call; heavy
+phases can run in a separate Blender process (`run_background`) that reports its step and ETA
+and writes a checkpoint (`<name>_bpr_NN_<phase>.blend`). Call one phase at a time:
+
+> "/blender-product-render status" · "/blender-product-render shading" · "continua de onde parou"
+
+```python
+import bpr_phases as PH
+PH.status()                                   # where the file stands, next phase, drift
+r = PH.run("geometry")                        # again while r["status"] == "running"
+r = PH.run("shading", answers={"process": "fdm"})
+job = PH.run_background("organize", answers={"organize": "run"}); PH.job_status(job)
+```
+
 ## Quick start (what Claude does under the hood)
+
+The phases call these functions; each can still be used on its own for a targeted fix:
 
 ```python
 import sys, importlib

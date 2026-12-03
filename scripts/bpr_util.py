@@ -472,3 +472,27 @@ def report(**kw):
             return [conv(x) for x in v]
         return v
     return conv(kw)
+
+
+# ---------------------------------------------------------------- progress
+
+_PROGRESS = globals().get("_PROGRESS", {})
+
+
+def progress(msg, done=None, total=None, **extra):
+    """Report progress of a long step. Prints one `BPR_PROGRESS {json}` line (a background
+    phase job's log is parsed for these by bpr_phases.job_status) and keeps the last value in
+    `_PROGRESS` so an interactive caller can read it. Cheap: call it per batch or per board,
+    not per face."""
+    import json
+    import time as _t
+    rec = {"msg": msg, "t": round(_t.time(), 1)}
+    if done is not None:
+        rec["done"] = done
+    if total is not None:
+        rec["total"] = total
+    rec.update(extra)
+    _PROGRESS.clear()
+    _PROGRESS.update(rec)
+    print("BPR_PROGRESS " + json.dumps(rec, default=str), flush=True)
+    return rec
