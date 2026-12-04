@@ -44,12 +44,37 @@ repair merged 15k vertices and removed 43k degenerate faces in ~3 s.
 | `bevel_weighted` (default for welded CAD parts) | smooth-by-angle + (CAD triangulation: limited dissolve 0.5° first) + **Bevel** (angle-limited, 0.4 mm, 3 seg, harden normals, clamp, arc miter) + Weighted Normal; extent-guarded | real highlight-catching edges, works in EEVEE and for close macro, keeps shape | needs welded, mostly manifold mesh; more polygons; arc miters on sliver triangles can explode (guarded) | housings, covers, metal parts |
 | `subsurf` | smooth shading + **Subdivision Surface** | perfectly smooth curvature | lumps on triangulated CAD | quad/sub-d models only (`kind = quad_subd`) |
 | `remesh_subd` | **Remesh** voxel 0.4 mm + Subsurf + **Corrective Smooth** | rescues a terrible mesh into a smooth organic surface | changes shape, erases details < 2 voxels (text, ribs, holes) | soft/organic parts without fine detail (silicone, pebbles); never logos |
+| `remesh_quad` | voxel remesh (watertight) → **QuadriFlow** (all quads, loops along the curvature, sharp edges kept) → **Smart UV Project** → Subsurf; destructive, original kept as `BPR_ORIG_<name>` | clean loops: smooth highlights after subdivision on glossy curves with ~3× fewer faces than voxel; UVs ready for decals, image labels, baking, glTF/EEVEE export | slow on big parts (seconds to minutes), changes shape slightly, erases details < 2 edge lengths, destructive (`restore_mesh`), triggers a geometry drift warning | glossy organic parts (grips, buttons, soft-touch shells, knobs) that will carry a label/decal or be exported; never logos, PCB parts or hard-surface CAD |
 | `none` | — | — | — | keep artist-made shading |
 
 Shader Bevel node (in every library material) vs Bevel modifier: the node is render-time,
 Cycles-only, mesh-agnostic (works on broken CAD meshes) but only fakes the normal; the modifier
 creates real geometry (silhouette and reflections change, works in EEVEE) but needs a clean
 mesh. They combine well: modifier for the main edges, node for the rest.
+
+## Clean-quad remesh (`remesh_quad`) — when the topology matters
+
+Cycles shades from normals, so topology alone never shows in a still render: a voxel grid,
+triangles and quads with loops look the same until the surface is **subdivided** or **reflects
+a sharp source**. Then it does:
+
+| Aspect | `remesh_subd` (voxel grid) | `remesh_quad` (QuadriFlow + UV) |
+|---|---|---|
+| Faces | uniform grid, loops ignore the shape | quads aligned with principal curvature and sharp edges, few poles |
+| Glossy curved surface after Subsurf | slight waviness of highlights along the grid (zebra test) | clean, continuous highlights |
+| Faces for the same smoothness | 1× | ~0.3× |
+| Sharp creases | rounded off | kept (`preserve_sharp`) |
+| UVs | none (the modifier drops them) | Smart UV Project, 66°, ready for decals/bake/export |
+| Reversible | yes (modifiers) | through `restore_mesh` (original mesh kept) |
+| Cost | instant, live | seconds to minutes, applied |
+| Matte VDI/FDM plastics, PCB parts, CAD hard-surface | no visible gain | no visible gain — use `weighted` / `bevel_weighted` |
+
+UVs are not needed by the skill's own materials: grain, VDI, FDM and noise use Object
+coordinates and brushed metal a radial tangent, so they work on any topology. UVs pay off for
+image decals and labels, texture baking (AO/normal for EEVEE or web), glTF export and texture
+painting. Edge length `edge_mm` (0.6 mm) sets the QuadriFlow face count (area / edge², clamped
+1,500–80,000); the voxel pass runs at half of it. Check `quad_share` (≈1.0) and `poles` in the
+report and look at a zebra/MatCap preview of the glossy part.
 
 ## Tuning
 

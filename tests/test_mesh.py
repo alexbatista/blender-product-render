@@ -85,3 +85,24 @@ def test_ensure_smooth_is_idempotent_and_skips_keep_flat():
     r2 = ME.ensure_smooth([a, b])
     assert r2["smoothed"] == 0 and r2["shading"]["failing_before"] == [], r2
     assert not any(p.use_smooth for p in b.data.polygons)
+
+
+def test_remesh_quad_gives_clean_quads_uvs_and_restores():
+    import bpr_mesh as Mh
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.02, segments=24, ring_count=12)
+    o = bpy.context.active_object
+    o.name = "SOFT_KNOB"
+    bpy.ops.object.modifier_add(type="TRIANGULATE")
+    bpy.ops.object.modifier_apply(modifier=o.modifiers[0].name)
+    before = len(o.data.polygons)
+    r = Mh.remesh_quad(o, edge_mm=1.5)
+    rec = r["objects"][0]
+    assert rec["quadriflow"] == "ok", rec
+    assert rec["quad_share"] > 0.95, rec
+    assert o.data.uv_layers, "remesh_quad must unwrap"
+    assert any(m.type == "SUBSURF" for m in o.modifiers)
+    assert all(p.use_smooth for p in o.data.polygons)
+    assert bpy.data.meshes.get("BPR_ORIG_SOFT_KNOB") is not None
+    Mh.restore_mesh(o)
+    assert len(o.data.polygons) == before
+    assert not o.modifiers and "bpr_remeshed" not in o

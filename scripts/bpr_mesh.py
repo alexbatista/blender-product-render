@@ -24,6 +24,8 @@ Modifier toolbox (what `smooth()` can stack, in this order):
  - Weighted Normal (modifier, face-area mode, keep sharp): makes big flat faces stay flat
    instead of being bent by thin neighbouring triangles. The single best fix for CAD meshes.
  - Remesh (voxel) + Subdivision Surface: rebuilds a uniform quad-ish surface and smooths it.
+ - Clean-quad remesh (remesh_quad): voxel remesh for a watertight shell, then QuadriFlow for
+   all-quad topology whose edge loops follow the curvature, Smart UV unwrap, Subdivision.
    Changes the shape slightly and erases details smaller than ~2 voxels (logos, ribs, holes):
    only for soft/organic parts (silicone keypads, pebble shells) — never on parts with text.
  - Subdivision Surface alone: only for quad-dominant meshes (sub-d models, not CAD triangles);
@@ -335,12 +337,137 @@ def _guard_extent(o, limit=1.5):
     return {"object": o.name, "ratio": r, "action": "bevel removed, weighted normals only"}
 
 
+# ------------------------------------------------------------------ clean-quad remesh
+#
+# The voxel Remesh modifier gives quads on a grid that ignores the shape: on a curved glossy
+# part the loops cut across the curvature, and after subdivision the highlight wobbles along
+# that grid (a zebra test shows wavy stripes). QuadriFlow solves an orientation field aligned
+# with the principal curvature and sharp edges, so the loops run around the form, poles are
+# few, and Catmull-Clark subdivision of it is smooth with ~3x fewer faces for the same look.
+# It needs a closed manifold input (CAD shells rarely are), hence the voxel pass first. The
+# result has no UVs; the skill's materials use Object coordinates and do not need them, but
+# decals, image labels, baking and glTF/EEVEE export do, so the mesh is unwrapped (Smart UV
+# Project) right away while its islands are clean.
+# The steps are destructive (operators, not modifiers): the original mesh is kept as
+# BPR_ORIG_<object> (fake user) and restore_mesh() puts it back.
+QUAD_EDGE_MM = 0.6           # target quad edge length
+QUAD_FACES = (1500, 80000)   # clamp of the QuadriFlow target face count
+
+
+def _area(me):
+    a = np.empty(len(me.polygons))
+    me.polygons.foreach_get("area", a)
+    return float(a.sum())
+
+
+def _quad_share(me):
+    n = np.empty(len(me.polygons), dtype=np.int64)
+    me.polygons.foreach_get("loop_total", n)
+    return float((n == 4).mean()) if len(n) else 0.0
+
+
+def _poles(me):
+    """Vertices whose valence is not 4 (interior), i.e. where loops end or meet."""
+    bm = bmesh.new(); bm.from_mesh(me)
+    n = sum(1 for v in bm.verts if not v.is_boundary and len(v.link_edges) != 4)
+    bm.free()
+    return n
+
+
+def remesh_quad(target=None, edge_mm=QUAD_EDGE_MM, voxel_mm=None, preserve_sharp=True,
+                uv=True, uv_angle_deg=66.0, subd_levels=1, render_levels=2, keep_original=True):
+    """Clean-quad remesh of soft/organic parts (see the block comment above): voxel remesh
+    (watertight), QuadriFlow (all quads, loops along the curvature, sharp edges kept), Smart UV
+    Project, shade smooth, Subdivision. Destructive; the original mesh stays as BPR_ORIG_<name>
+    (restore_mesh). Like remesh_subd it erases detail smaller than ~2 edge lengths (text, ribs,
+    small holes): never use it on logos, PCB parts or hard-surface CAD."""
+    if isinstance(target, bpy.types.Object):
+        target = [target]
+    objs = [o for o in U.resolve_objects(target) if o.type == "MESH" and not o.name.startswith("STUDIO_")]
+    out = []
+    for o in objs:
+        me = o.data
+        if me.users > 1:
+            o.data = me = me.copy()
+        rec = {"object": o.name, "faces_before": len(me.polygons)}
+        if keep_original:
+            name = "BPR_ORIG_" + o.name
+            old = bpy.data.meshes.get(name)
+            if old is None:
+                orig = me.copy(); orig.name = name; orig.use_fake_user = True
+            o["bpr_orig_mesh"] = name
+        _clear_bpr_mods(o)
+        area = _area(me)
+        vox = (voxel_mm or edge_mm * 0.5) / 1000.0
+        me.remesh_voxel_size = vox
+        me.remesh_voxel_adaptivity = 0.0
+        with bpy.context.temp_override(object=o, active_object=o, selected_objects=[o],
+                                       selected_editable_objects=[o]):
+            bpy.ops.object.voxel_remesh()
+            faces = int(min(max(area / (edge_mm / 1000.0) ** 2, QUAD_FACES[0]), QUAD_FACES[1]))
+            try:
+                r = bpy.ops.object.quadriflow_remesh(
+                    target_faces=faces, mode="FACES", use_preserve_sharp=preserve_sharp,
+                    use_preserve_boundary=True, use_mesh_symmetry=False, smooth_normals=False, seed=0)
+                rec["quadriflow"] = "ok" if "FINISHED" in r else str(r)
+            except RuntimeError as e:
+                rec["quadriflow"] = f"failed, voxel result kept: {str(e)[:120]}"
+        me = o.data
+        if uv:
+            with bpy.context.temp_override(object=o, active_object=o, selected_objects=[o],
+                                           selected_editable_objects=[o]):
+                bpy.ops.object.mode_set(mode="EDIT")
+                bpy.ops.mesh.select_all(action="SELECT")
+                bpy.ops.uv.smart_project(angle_limit=math.radians(uv_angle_deg), island_margin=0.003,
+                                         area_weight=0.0, correct_aspect=True, scale_to_bounds=False)
+                bpy.ops.object.mode_set(mode="OBJECT")
+            me = o.data
+            rec["uv"] = me.uv_layers.active.name if me.uv_layers.active else None
+        _smooth_data(me, 180.0)
+        sd = o.modifiers.new("BPR_Subsurf", "SUBSURF")
+        sd.levels, sd.render_levels = subd_levels, render_levels
+        o["bpr_remeshed"] = "quad"
+        rec.update(faces_after=len(me.polygons), quad_share=round(_quad_share(me), 3),
+                   poles=_poles(me), target_faces=faces)
+        out.append(rec)
+    U.refresh()
+    return U.report(objects=out, note="destructive: restore_mesh(target) brings back the original; "
+                                      "expect a geometry drift warning in bpr_phases.status()")
+
+
+def restore_mesh(target=None):
+    """Put back the mesh saved by remesh_quad (BPR_ORIG_<name>) and drop the BPR_* modifiers."""
+    if isinstance(target, bpy.types.Object):
+        target = [target]
+    done = []
+    for o in U.resolve_objects(target):
+        name = o.get("bpr_orig_mesh")
+        orig = bpy.data.meshes.get(name) if name else None
+        if orig is None:
+            continue
+        cur = o.data
+        new = orig.copy()
+        new.use_fake_user = False
+        o.data = new
+        if cur.users == 0:
+            bpy.data.meshes.remove(cur)
+        new.name = o.name
+        _clear_bpr_mods(o)
+        for k in ("bpr_remeshed", "bpr_orig_mesh"):
+            if k in o:
+                del o[k]
+        done.append(o.name)
+    U.refresh()
+    return {"restored": done}
+
+
 def smooth(target=None, method="auto", plan=None, angle_deg=40.0, bevel_mm=0.4, bevel_segments=3,
            voxel_mm=0.4, subd_levels=1, render_levels=2, dissolve_triangulated=True, audit=True):
     """Apply a smoothing stack per object. Non-destructive: everything is a modifier named BPR_*
     (re-running replaces them; delete them to undo). method: 'auto' (use plan or analyze()),
-    'smooth_angle', 'weighted', 'bevel_weighted', 'subsurf', 'remesh_subd', 'flat_layer'
-    (faceted on purpose), 'none'. Every method except 'flat_layer'/'none' shades smooth with
+    'smooth_angle', 'weighted', 'bevel_weighted', 'subsurf', 'remesh_subd', 'remesh_quad'
+    (destructive clean-quad remesh + UV, see remesh_quad), 'flat_layer' (faceted on purpose),
+    'none'. Every method except 'flat_layer'/'none' shades smooth with
     sharp edges above `angle_deg`, so curved CAD surfaces lose their facets while real edges
     stay crisp.
 
@@ -407,6 +534,8 @@ def smooth(target=None, method="auto", plan=None, angle_deg=40.0, bevel_mm=0.4, 
             _smooth_data(me, 180.0)
             sd = o.modifiers.new("BPR_Subsurf", "SUBSURF")
             sd.levels, sd.render_levels = subd_levels, render_levels
+        elif m == "remesh_quad":
+            remesh_quad(o, subd_levels=subd_levels, render_levels=render_levels)
         elif m == "remesh_subd":
             rm = o.modifiers.new("BPR_Remesh", "REMESH")
             rm.mode = "VOXEL"

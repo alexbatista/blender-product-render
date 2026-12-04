@@ -49,7 +49,9 @@ the final Shade Smooth pass.
 
 - **Bad tessellation** (CAD sliver triangles, split seams, degenerate faces) → streaks and pinched
   highlights under smooth shading. `repair` + `smooth` (Weighted Normal, Bevel modifier,
-  Subdivision/Remesh where appropriate) — verify with the MatCap `shading_diagnostic`.
+  Subdivision/Remesh where appropriate) — verify with the MatCap `shading_diagnostic`. For glossy
+organic parts that will be subdivided, carry an image decal or be exported, prefer
+`smooth(method="remesh_quad")` (clean quads with loops + UV unwrap; references/mesh.md).
 - **Smooth shading on CAD triangulation** → dark gradients and streaks on flat faces (the
   corner normals of a big face lean toward the slivers and fillet strips around it), and a Bevel
   modifier whose arc miters solve sliver pairs can throw vertices ~1e15 m away (seen on Blender
