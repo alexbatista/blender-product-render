@@ -14,7 +14,7 @@
 Phases (bpr_state.PHASES) and their steps (`STEPS` below):
     prepare   inspect, unsaved-work guard, clean slate, import, normalise
     organize  2a — name and structure a raw import (asks first); skipped on organised files
-    geometry  classify, mesh analyse/repair, normals, merged parts (asks), inlays, enclosure
+    geometry  classify, mesh analyse/repair, normals, chip passives, merged parts (asks), inlays, enclosure
               names + coplanar split, smoothing, layer stack, solder, z-fight, Shade Smooth pass
     shading   material library, PCB materials, enclosure materials (asks the process)
     stage     front (asks if unclear), camera, background theme (asks), studio, extra shots
@@ -338,6 +338,15 @@ def s_normals_verify(ctx):
                  "ok": a["share"] < 0.005})
 
 
+def s_chips(ctx):
+    import bpr_chips as CH
+    pcb = ctx.pcb()
+    if not pcb:
+        return done({"chips": "no board"})
+    r = CH.rebuild(ctx.product())
+    return done({k: r[k] for k in ("rebuilt", "by_size", "fixed_problems", "replaced_siblings")})
+
+
 def s_merged(ctx):
     import bpr_parts as PT
     pcb = ctx.pcb()
@@ -650,7 +659,7 @@ STEPS = {
     "organize": [("detect", s_org_detect, {}), ("organize", s_organize, {"heavy": True})],
     "geometry": [("classify", s_classify, {}), ("analyze", s_analyze, {}), ("repair", s_repair, {}),
                  ("normals", s_normals, {}), ("normals_verify", s_normals_verify, {}),
-                 ("merged_parts", s_merged, {"heavy": True}), ("inlays", s_inlays, {"heavy": True}),
+                 ("chip_passives", s_chips, {}), ("merged_parts", s_merged, {"heavy": True}), ("inlays", s_inlays, {"heavy": True}),
                  ("enclosure_names", s_enc_names, {}), ("enclosure_coplanar", s_enc_coplanar, {}),
                  ("smooth", s_smooth, {}), ("fix_shading", s_fix_shading, {}),
                  ("layer_stack", s_layer_stack, {"heavy": True}), ("solder", s_solder, {"heavy": True}),

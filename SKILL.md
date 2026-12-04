@@ -88,7 +88,7 @@ phase can be continued call after call, and a new session knows where the last o
 |---|---|---|---|
 | `prepare` | inspect + library (0), unsaved-work guard, clean slate (0b), import (1), normalise (2) | unsaved work | `stages/prepare.md` |
 | `organize` | name and structure a raw import (2a); skipped on organised files | run/skip, product name, join_layers when heavy | `stages/organize.md` |
-| `geometry` | classify, mesh analyse/repair (2b, 2c), normals (2d), merged parts (4a′), inlays (4b′), enclosure names + coplanar split, smoothing (2e), layer stack, solder, z-fight (4c), Shade Smooth pass (4d) | which merged parts to split | `stages/geometry.md` |
+| `geometry` | classify, mesh analyse/repair (2b, 2c), normals (2d), chip passives rebuilt from the EIA package, merged parts (4a′), inlays (4b′), enclosure names + coplanar split, smoothing (2e), layer stack, solder, z-fight (4c), Shade Smooth pass (4d) | which merged parts to split | `stages/geometry.md` |
 | `shading` | material library, PCB materials, enclosure materials (4a/4b) | moulded / printed, colours | `stages/shading.md` |
 | `stage` | front (3), camera (5), background theme + studio (6), extra shots (6b) | front if unclear, light/dark | `stages/stage.md` |
 | `lookdev` | calibrate_look + exposure/veil check per scene (7), compositor (7b) | — | `stages/lookdev.md` |

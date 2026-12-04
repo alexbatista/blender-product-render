@@ -85,6 +85,36 @@ mask's Fresnel/translucency, FR4 SSS and solder gloss evaluate from the wrong si
   sampling and returns the audit. Test board after the fix: 0.07 % back faces on parts, 0 % on
   the plates; ~11 s for the whole board (4 655 objects, 1 M faces). Report the audit share.
 
+## Chip passives (`bpr_chips`)
+
+Chip resistors, MLCCs and chip inductors/ferrite beads have fixed, well-known geometry, and
+EDA exports get them wrong more often than any other part: the body box runs the full length
+and buries the termination caps (a 0402 resistor body at ±0.45 mm of ±0.5 mm leaves only the
+0.05 mm end faces in tin, so the part looks like a black bar with no pads), the caps are a
+single face on each end, or the whole part is one colour. Face segmentation cannot recover a
+cap that the body covers, so the geometry phase rebuilds every chip passive from its package:
+
+| Size | L × W (mm) | Band (mm) |
+|---|---|---|
+| 01005 / 0201 / 0402 | 0.4×0.2 / 0.6×0.3 / 1.0×0.5 | 0.10 / 0.15 / 0.25 |
+| 0603 / 0805 / 1206 | 1.6×0.8 / 2.0×1.25 / 3.2×1.6 | 0.30 / 0.40 / 0.50 |
+| 1210 / 1812 / 2010 / 2512 | 3.2×2.5 / 4.5×3.2 / 5.0×2.5 / 6.35×3.2 | 0.50 / 0.60 / 0.60 / 0.60 |
+
+- Recognition: kind from the name (`R`, `C`, `L`, `FB` + size, or a reference like `R12`) or
+  the collection (Resistors / Capacitors / Inductors); size from the measured length and
+  width (±15 % / ±25 %). A name that states the size wins over an off-standard CAD body
+  (a 2.6 × 1.35 mm model on a 1206 footprint is rebuilt at its measured size with the 1206
+  band). Inductors stop at 1206: larger ones are moulded power inductors with another shape.
+  Parts with an LED/translucent material and all-metal objects are never rebuilt.
+- Geometry: wrap-around caps (end face + band on top, bottom and sides) at the full W × T,
+  edges rounded at 12 % of the smaller section; the body runs between the caps with a
+  cross-section 2 % of W smaller, so the cap edge reads as a step, as on a real part. Size
+  and bottom plane come from the CAD part, so pads, fillets and solder stay valid.
+- Materials: resistor body `cmp:resistor_black` (thick-film overcoat), capacitor
+  `cmp:ceramic_tan`, inductor `cmp:ferrite`, caps `cmp:metal_tin`; `bpr_family = keep` so the
+  material pass leaves the two slots alone. Override with `rebuild(body={"C": "cmp:mlcc_gray"})`.
+- On a 150 mm board (290 chips, 158 of them with buried or split caps) the step takes ~8 s.
+
 ## Merged component bodies (pins painted like the housing)
 
 Altium/KiCad models often arrive as one mesh with one colour per component: a pin header whose
