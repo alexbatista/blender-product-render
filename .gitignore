@@ -1,4 +1,62 @@
+# Kept out of the repository by default. The repository holds the skill itself (SKILL.md,
+# stages, references, scripts, tests, evals) and the bundled material library; everything
+# a session produces around it (renders, previews, checkpoints, logs, packages) stays local.
+
+# ---- Python
 __pycache__/
-*.pyc
-*.blend1
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+bpyenv/
+
+# ---- Blender
+# backups (.blend1 ... .blend32) and autosave/crash files
+*.blend[0-9]*
+*.blend@
+quit.blend
+# every .blend is a working file (test scenes, phase checkpoints *_bpr_NN_<phase>.blend,
+# background-job copies) ...
+*.blend
+# ... except the bundled material library, which must always be tracked
+!assets/PCB Materials/*.blend
+
+# ---- Files the skill writes next to a .blend
+_bpr_preview/
+_bpr_jobs/
+renders/
+
+# ---- Scratch, diagnostics, test output
+_diag/
+_scratch/
+tmp/
+*.tmp
+*.log
+tests/_out/
 evals/*/files/
+evals/*/outputs/
+
+# ---- Packages and archives (build them from the tree, never commit them)
+*.skill
+*.zip
+*.7z
+*.tar
+*.tar.gz
+*.bundle
+
+# ---- Large media: renders, HDRIs, videos
+*.exr
+*.hdr
+*.mp4
+*.mov
+*.mkv
+*.avi
+
+# ---- OS / editors
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+~$*
