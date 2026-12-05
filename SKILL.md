@@ -193,6 +193,15 @@ cards (`add_metal_cards`) so pads, shields and shells read as metal instead of g
 paint. Detail crops (`crop_edge`, `crop_tilt`, `macro`) let the product leave the frame.
 `references/lighting.md` (*Backdrop shapers*, *Metal reflection cards*).
 
+Light must describe form, not only expose it (*Light for Visual Artists*, distilled in
+`references/light-principles.md`): a visible terminator on curved parts, the darkest value at
+the contact line, shadows with colour instead of grey, one highlight per light sitting on
+bevels and curves, dark glossy parts read by reflection and white parts by shading, the
+highest contrast at the focal point. Before the first studio build of a session, read that
+file. The look-dev phase measures part of it on every shot (`bpr_render.form_check`:
+modelling, plane steps, contact shadow, greyscale preview); when a preview passes False Color
+but still looks CG, follow its hints and run the rest of the *Render critique* by eye.
+
 ## General pitfalls
 
 - **`matrix_world` is stale after Python edits** → wrong bboxes. Call `bpr_util.refresh()`.
@@ -209,6 +218,7 @@ Keep the user's scene organised: everything the skill creates is prefixed (`STUD
 bands vs pixels, product mask/region, new_shot copy, rim variants and instance light linking,
 inlay seating and the bevel thickness guard, library duplicates, organising a raw import,
 background theme swap and per-scene backdrops, VDI grades, DOF policy, compositor graphs,
+form check (terminator/modelling, plane steps, contact shadow),
 phase ledger, staleness, drift, batched resume, questions, heavy guard, background phase).
 Run `blender -b --factory-startup --python tests/run_tests.py [-- name_filter]` after changing
 a module. From a live Blender session, start it with `subprocess.Popen` on
@@ -237,6 +247,9 @@ a module. From a live Blender session, start it with `subprocess.Popen` on
   physics, finishes, solder, z-fight rules, troubleshooting.
 - `references/materials.md` — enclosure/component material library, VDI table, FDM, metals,
   CAD-appearance mapping, CMF tips.
+- `references/light-principles.md` — *Light for Visual Artists* (R. Yot) distilled for products:
+  light sources, direction, hard/soft and falloff, shadows, diffuse/specular/transmissive
+  surfaces, colour and value, staging, mood table, render critique checklist.
 - `references/lighting.md` — product lighting principles, preset anatomy, tuning recipes.
 - `references/camera.md` — lenses, shot list, DOF, composition, aspect ratios.
 - `references/animation.md` — shot grammar, timing/easing, recipes for every bpr_anim function,

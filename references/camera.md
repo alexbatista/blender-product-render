@@ -79,3 +79,18 @@ says `on`, tell the user (`dof.reminder`) and offer `dof=False` or another f-sto
 - Colourway families: equal spacing, slight depth stagger, one hero variant nearest the camera.
 - Keep the horizon invisible (seamless sweep); never show the sweep's edges — widen it or
   narrow the lens.
+
+## Staging with light and value (from *Light for Visual Artists*, ch. 6 and 13)
+
+- The eye goes to the highest contrast: put the product's brightest highlight and darkest
+  contact/terminator together at the focal point; the backdrop stays mid-contrast (its
+  gradient supports the product, never competes with it).
+- Detail crops: the `focus=` feature gets the hardest edges and strongest local contrast
+  (graze light, edge highlight); the rest may go soft, lost or defocused.
+- Read the frame as an abstract arrangement of tone blocks (squint or a 128 px thumbnail):
+  each block in its own space, overlaps clear. Avoid near-tangents — a part's edge almost
+  touching another part, the frame edge or a backdrop feature makes shapes ambiguous; either
+  overlap clearly or leave a clear gap (exploded views, colourway rows).
+- Lost edges are acceptable away from the focal point (a dark product's far side melting into a
+  dark sweep).
+- More in `references/light-principles.md` (*Composition and staging*, *Mood*).

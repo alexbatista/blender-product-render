@@ -20,6 +20,23 @@
    side) rather than adding contrast in post.
 8. **Spread = grid.** Area-light Spread acts like a softbox grid (less spill). In Cycles it also
    concentrates power on-axis — compensated by `SPREAD_GAIN` (measured on 5.2).
+9. **Keep the terminator.** The darkest band on a curved part is the boundary between key and
+   fill, not the far shadow side. Too much fill or a frontal key erases it and the part looks
+   ambient-lit; that is the first thing to check when a render "looks CG".
+10. **One light, one highlight, one shadow.** Every light adds a highlight on each glossy part
+   and its own shadow. Remove a light that adds a highlight nobody needs rather than dimming it.
+11. **The floor is a light.** Sweep albedo fills the underside and shadow side; a darker floor
+   near one side is negative fill. The contact line under the product should be the darkest
+   value in a soft-light image, crisp at contact and softening away from it.
+12. **Dark parts read by reflection, light parts by shading.** Black/dark glossy parts need a
+   strip or card in their mirror direction; white parts need a clear light/shadow ratio.
+13. **Rim with intent.** A rim strip should draw a thin line on a fillet or bevel; a halo across
+   matte faces is the dated three-point look. Light-link or narrow it.
+14. **Translucent parts glow when back-lit.** Diffusers, light pipes and milky covers need light
+   from behind (or their LED on); front light turns them into paint.
+
+Why each of these holds, and how to critique a preview with them:
+`references/light-principles.md` (from *Light for Visual Artists*).
 
 ## Preset anatomy (camera-relative azimuth/elevation; distance/size in L)
 
@@ -121,6 +138,12 @@ House style (review feedback): high-key must not look washed out — keep a clea
 | Reflections look busy | remove HDRI/world strength; use strips only |
 | Need transparent PNG | `build(floor="shadow_catcher")` |
 | Glossy floor reflection | `build(floor="glossy")` + `front` shot |
+| Curved part looks ambient-lit, no terminator | `scale_lights(0.6, "fill")`; key az 45–70°; darker floor on the shadow side |
+| Product floats visually though it sits on the floor | contact shadow too weak: smaller/farther key or lower floor fill; check the bottom bevel touches the floor |
+| Dark glossy part looks grey | add a light-linked card in its mirror direction; do not raise the key |
+| Glass/clear window invisible on a white sweep | black card (Ray Visibility → Camera off) beside or behind the product for a dark edge line |
+| Busy cluster of small highlights | too many lights reach the glossy part: light-link fill/kicker away from it |
+| Rim reads as a glowing outline | `scale_lights(0.6, "rim")` or light-link it to glossy/metal parts only |
 
 ## Exposure check with False Color (look-dev)
 

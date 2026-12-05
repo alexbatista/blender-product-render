@@ -57,6 +57,11 @@ Map the user's words (or, if they gave any, their reference images) to a preset 
 the normal case, not a degraded one: use the defaults, then `calibrate_look()` on every scene.
 Lenses stay in the 70–135 mm range for perspective shots (the library's look): a 50 mm lens close
 to a glossy board mirrors the bright sweep into the mask and washes every colour out.
+When the user describes a **mood** instead of a look ("mais tecnológico", "aconchegante",
+"misterioso", "premium"), set the five dials — overall key, light colour, direction, hard/soft,
+familiarity — with the mood table in `references/light-principles.md` (*Mood*), say which
+preset that maps to, and offer one variation. Flat, even, neutral light is right when the
+product itself must be read (catalogue, datasheet); drama comes from departing from it.
 Defaults when the user gives no direction:
 enclosure → `soft_highkey` + `hero_34`; PCB → `pcb_hero` + `high_34` (and offer `pcb_clean`).
 The background theme the user chose overrides the light/dark side of these defaults.

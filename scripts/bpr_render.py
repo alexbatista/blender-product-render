@@ -725,3 +725,246 @@ def calibrate_look(scene=None, path=None, theme=None, max_iter=3, scale=30, samp
                     converged=converged, exposure_before=round(exp0, 3), exposure_after=round(vs.exposure, 3),
                     bg_fill_energy=round(bg_factor, 4), iterations=hist, preview=base,
                     hints=hints or ["look OK"])
+
+
+# ------------------------------------------------------------------ form check
+# The exposure check says whether the frame is exposed right; it cannot say whether the light
+# describes the product's form. form_check measures the rules from references/light-principles.md
+# (Light for Visual Artists, ch. 1, 5, 6, 12) on the rendered pixels, using the true surface
+# normals behind each product pixel:
+#   - terminator / modelling: the lit side must be clearly brighter than the band where the key
+#     grazes the surface (n.L ~ 0). Too much fill, or a key behind the camera, erases that band
+#     and the product reads as ambient-lit (the commonest "looks CG" cause).
+#   - plane hierarchy: under an overhead key, faces turned to the key (top) are brightest, the
+#     side facing the key next, the far side darkest. Equal values = flat.
+#   - contact shadow: the floor next to the lower silhouette should be clearly darker than the
+#     rest of the backdrop (the base shadow grounds the object); a floating product skips it.
+# Every metric is computed per object and then pooled, so a black IC next to a white case does
+# not pass for "contrast": albedo differences between parts cancel out, only light remains.
+# Thresholds were set on synthetic scenes (tests/test_form.py; sphere + cube, soft_highkey,
+# hero_34): the default build gives modelling 1.54, planes stepped, contact 0.61; fill x6 gives
+# modelling 1.21 and unstepped planes; the key moved to the camera 0.63; a flat world with the
+# key at 0.15 gives 1.00 and contact 1.00; the product lifted 0.24 L skips the contact test.
+
+FORM_MODELLING_MIN = 1.30     # median(lit) / median(terminator band), per object
+FORM_PLANE_STEP = 1.08        # top and key side must each beat the far side by this factor
+FORM_CONTACT_MAX = 0.80       # contact ring p10 / backdrop median (lower = darker contact)
+FORM_RANGE_MIN = 1.25         # product p95 / p5; a ratio, so a white product in high-key still passes
+
+
+def _save_grey(lum, path):
+    """Write an (h, w) display-referred luminance array (top row first) as a grey PNG."""
+    import numpy as np
+    h, w = lum.shape
+    out = bpy.data.images.new("_bpr_grey", w, h)
+    try:
+        y = np.clip(lum[::-1], 0.0, 1.0).astype(np.float32).ravel()
+        out.pixels.foreach_set(np.column_stack([y, y, y, np.ones_like(y)]).ravel())
+        out.filepath_raw, out.file_format = path, "PNG"
+        out.save()
+    finally:
+        bpy.data.images.remove(out)
+    return path
+
+
+def _dilate(mask, r):
+    import numpy as np
+    m = mask.copy()
+    for _ in range(r):
+        n = m.copy()
+        n[1:] |= m[:-1]; n[:-1] |= m[1:]; n[:, 1:] |= m[:, :-1]; n[:, :-1] |= m[:, 1:]
+        m = n
+    return m
+
+
+def _key_light(sc):
+    import bpr_studio as S
+    coll = bpy.data.collections.get(S.rig_name(sc))
+    objs = coll.all_objects if coll else sc.objects
+    keys = [o for o in objs if o.type == "LIGHT" and o.get("bpr_role") == "key" and not o.hide_render]
+    if not keys:   # a user's own rig: the brightest visible light
+        keys = sorted((o for o in sc.objects if o.type == "LIGHT" and not o.hide_render),
+                      key=lambda o: -o.data.energy)
+    return keys[0] if keys else None
+
+
+def form_check(path=None, scene=None, scale=30, samples=24, max_samples=3000, render=True,
+               grey=True):
+    """Does the light describe the product's form? (references/light-principles.md, *Render critique*)
+
+    render=True renders a small preview of `scene` with its own view to `path`; render=False
+    reads an existing view PNG at `path` (e.g. the `<fc>_view.png` that exposure_check wrote —
+    no second render). Samples up to `max_samples` product pixels, ray-casts each to get the
+    object and surface normal, and measures per object:
+      modelling      median luminance of lit faces (n.L > 0.55) / terminator band (|n.L| < 0.15)
+      term_vs_shadow terminator band / shadow side (n.L < -0.35); <= ~1 is what the eye expects
+                     (the terminator is the darkest band), informative only
+      planes         medians of top (n.z > 0.75), key side and far side (vertical faces)
+    plus the contact ring (backdrop just outside the lower silhouette) against the backdrop
+    median, the product's tonal range (p5/p50/p95) and a greyscale copy (`<path>_grey.png`) for
+    the squint test. Returns {ok, checks{...}, hints[...], grey}."""
+    import numpy as np
+    from mathutils import Vector
+    import bpr_studio as S
+    sc = scene or bpy.context.scene
+    cam = sc.camera
+    if cam is None:
+        raise RuntimeError(f"scene {sc.name!r} has no camera")
+    path = path or os.path.join(tempfile.gettempdir(), f"_bpr_form_{sc.name}.png")
+    if render:
+        img = _render_view(sc, path, scale, samples)
+    else:
+        img = _load_rgb8(path).astype(np.float32) / 255.0
+    h, w = img.shape[:2]
+    lum = img @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+    out = {"scene": sc.name, "view": path, "checks": {}, "hints": []}
+    if grey:
+        out["grey"] = _save_grey(lum, os.path.splitext(path)[0] + "_grey.png")
+    try:
+        mask = product_mask(sc, w, h)
+    except Exception as e:  # noqa: BLE001
+        out.update(ok=None, error=f"product mask: {e}")
+        return out
+    if mask.sum() < 50:
+        out.update(ok=None, error="product covers < 50 pixels; render larger (scale=)")
+        return out
+    pl = lum[mask]
+    out["checks"]["range"] = {"p5": round(float(np.percentile(pl, 5)), 3),
+                              "p50": round(float(np.median(pl)), 3),
+                              "p95": round(float(np.percentile(pl, 95)), 3)}
+
+    # ---- normals behind the product pixels
+    key = _key_light(sc)
+    prod = {o.name for o in U.product_objects(sc)}
+    ys, xs = np.nonzero(mask)
+    sel = np.random.default_rng(0).choice(len(xs), min(max_samples, len(xs)), replace=False)
+    dg = U.depsgraph_for(sc)
+    per = {}
+    if key is not None:
+        kmw = key.matrix_world
+        sun_dir = (kmw.to_3x3() @ Vector((0, 0, 1))).normalized() if key.data.type == "SUN" else None
+        for (orig, d), x, y in zip(S._pixel_rays(sc, cam, zip(xs[sel], ys[sel]), w, h), xs[sel], ys[sel]):
+            ok, loc, nrm, _i, ob, _m = sc.ray_cast(dg, orig, d)
+            if not ok or ob is None:
+                continue
+            name = ob.original.name if hasattr(ob, "original") else ob.name
+            if prod and name not in prod:
+                continue
+            n = nrm.normalized()
+            if n.dot(d) > 0:
+                n = -n
+            L = sun_dir if sun_dir is not None else (kmw.translation - loc).normalized()
+            kh = Vector((L.x, L.y, 0.0))
+            kh = kh.normalized() if kh.length > 1e-6 else Vector((0, 0, 0))
+            per.setdefault(name, []).append((n.dot(L), n.z, Vector((n.x, n.y, 0)).dot(kh), float(lum[y, x])))
+
+    def med(v):
+        return float(np.median(v)) if len(v) else None
+
+    mods, tvs, planes_ok, planes_n, top_dark, wsum = [], [], 0, 0, 0, 0
+    detail = {}
+    for name, rows in per.items():
+        a = np.array(rows, np.float32)
+        nl, nz, side, l = a[:, 0], a[:, 1], a[:, 2], a[:, 3]
+        lit, term, shad = l[nl > 0.55], l[np.abs(nl) < 0.15], l[nl < -0.35]
+        vert = np.abs(nz) < 0.35
+        top, ks, fs = l[nz > 0.75], l[vert & (side > 0.3)], l[vert & (side < -0.3)]
+        d = {"n": len(rows)}
+        if len(lit) >= 8 and len(term) >= 8 and med(term) > 1e-3:
+            d["modelling"] = round(med(lit) / med(term), 3)
+            mods.append((d["modelling"], len(rows)))
+            if len(shad) >= 8 and med(shad) > 1e-3:
+                d["term_vs_shadow"] = round(med(term) / med(shad), 3)
+                tvs.append((d["term_vs_shadow"], len(rows)))
+        if len(fs) >= 8 and med(fs) > 1e-3 and (len(top) >= 8 or len(ks) >= 8):
+            planes_n += 1
+            t, k, f = med(top), med(ks), med(fs)
+            d["planes"] = {"top": None if t is None or len(top) < 8 else round(t, 3),
+                           "key_side": None if k is None or len(ks) < 8 else round(k, 3),
+                           "far_side": round(f, 3)}
+            good = all(v is None or v >= f * FORM_PLANE_STEP
+                       for v in (d["planes"]["top"], d["planes"]["key_side"]))
+            planes_ok += good
+            if d["planes"]["top"] is not None and d["planes"]["key_side"] is not None \
+                    and d["planes"]["top"] < 0.9 * d["planes"]["key_side"]:
+                top_dark += 1
+        if len(d) > 1:
+            detail[name] = d
+        wsum += len(rows)
+
+    def wmed(pairs):
+        if not pairs:
+            return None
+        v = np.array([p[0] for p in pairs]); wt = np.array([p[1] for p in pairs], float)
+        o = np.argsort(v); c = np.cumsum(wt[o]) / wt.sum()
+        return round(float(v[o][np.searchsorted(c, 0.5)]), 3)
+
+    m = wmed(mods)
+    out["checks"]["modelling"] = {"value": m, "min": FORM_MODELLING_MIN,
+                                  "ok": None if m is None else m >= FORM_MODELLING_MIN,
+                                  "objects": len(mods)}
+    t = wmed(tvs)
+    out["checks"]["terminator_vs_shadow"] = {"value": t, "note": "<= 1.0: the terminator is the darkest band (expected)"}
+    out["checks"]["planes"] = {"ok": None if planes_n == 0 else planes_ok >= 0.6 * planes_n,
+                               "objects_ok": planes_ok, "objects": planes_n, "top_darker_than_side": top_dark}
+    # the biggest objects carry the read; keep the report small
+    big = sorted(detail.items(), key=lambda kv: -kv[1]["n"])[:5]
+    out["checks"]["objects"] = dict(big)
+
+    # ---- contact shadow
+    objs = U.product_objects(sc)
+    info = U.bbox_info(objs, sc)
+    L = float(info["max_dim"]) or 1.0
+    floor_z = 0.0
+    cyc = [o for o in sc.objects if o.name.startswith("STUDIO_cyc") and o.type == "MESH"]
+    if cyc:
+        floor_z = min((o.matrix_world @ Vector(c)).z for o in cyc for c in o.bound_box)
+    lift = info["min"].z - floor_z
+    if lift > 0.03 * L:
+        out["checks"]["contact"] = {"skipped": f"product floats {lift / L:.2f} L above the floor",
+                                    "note": "its shadow should be lighter and softer than a contact shadow"}
+    else:
+        r = max(2, int(round(0.012 * h)))
+        ring = _dilate(mask, r) & ~mask
+        rows = np.nonzero(mask.any(1))[0]
+        cy = (rows.min() + rows.max()) / 2.0
+        ring[: int(cy)] = False
+        bg = ~_dilate(mask, 4 * r)
+        if ring.sum() >= 10 and bg.sum() >= 10:
+            c10 = float(np.percentile(lum[ring], 10))
+            bgm = float(np.median(lum[bg]))
+            ratio = c10 / max(bgm, 1e-4)
+            out["checks"]["contact"] = {"value": round(ratio, 3), "max": FORM_CONTACT_MAX,
+                                        "contact_p10": round(c10, 3), "backdrop_median": round(bgm, 3),
+                                        "ok": ratio <= FORM_CONTACT_MAX}
+        else:
+            out["checks"]["contact"] = {"skipped": "no backdrop visible below the product"}
+
+    # ---- verdict and hints
+    H = out["hints"]
+    c = out["checks"]
+    if c["modelling"]["ok"] is False:
+        H.append(f"flat modelling ({m} < {FORM_MODELLING_MIN}): fill is erasing the terminator — "
+                 "scale_lights(0.6, 'fill'), move the key more lateral (az 45-70), or darken the floor "
+                 "on the shadow side")
+    if c["modelling"]["ok"] is None:
+        H.append("modelling not measurable: too few lit/terminator pixels per object (flat-on view, "
+                 "or render larger)")
+    if c["planes"]["ok"] is False:
+        H.append("planes do not step top > key side > far side: raise key elevation or reduce fill")
+    if c["planes"]["top_darker_than_side"]:
+        H.append("top faces darker than the key side: key too low; raise its elevation (50-65)")
+    if t is not None and t > 1.15:
+        H.append(f"terminator brighter than the shadow side ({t}): strong fill from the key side; "
+                 "the darkest band sits on the far side, so the form reads less round")
+    ct = c.get("contact", {})
+    if ct.get("ok") is False:
+        H.append(f"weak contact shadow ({ct['value']} > {FORM_CONTACT_MAX}): the product hovers — "
+                 "lower floor fill / BG lights near the base, smaller or farther key, check the base touches the floor")
+    rg = c["range"]
+    if rg["p95"] < FORM_RANGE_MIN * max(rg["p5"], 1e-3):
+        H.append(f"narrow tonal range on the product (p95/p5 = {rg['p95'] / max(rg['p5'], 1e-3):.2f} "
+                 f"< {FORM_RANGE_MIN}): it reads flat in the grey preview")
+    flags = [v.get("ok") for k, v in c.items() if isinstance(v, dict) and k in ("modelling", "planes", "contact")]
+    out["ok"] = None if all(f is None for f in flags) else all(f is not False for f in flags)
+    return out

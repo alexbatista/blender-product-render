@@ -6,7 +6,7 @@ Re-runnable (`restart=True`) after a lighting, material or camera change, or a n
 | Step | Call | Notes |
 |---|---|---|
 | `calibrate` | `bpr_render.calibrate_look(scene=sc)` per shot scene | no reference images needed: renders small previews, sets the exposure for the product (median in the target band) and brings the visible sweep to the house target (light theme: median 0.80–0.86 sRGB, #CC–#DB, measured on approved renders; dark: charcoal, median ~0.17, via the `BG_pool` light) with a backdrop-only overhead fill (`bpr_studio.backdrop_fill`, light-linked so the product's colours are untouched — raising exposure instead pushes the product into AgX's desaturating shoulder). Called up to 3 times per scene while `converged` is False; the `hints` per scene go into the report |
-| `exposure` | `bpr_render.exposure_check(path, scene=sc)` + `bpr_studio.veil_check(view, scene=sc)` | False Color bands per region (product silhouette from a mask render, its left/centre/right thirds, background); red/white on the product = glare, black/blue = crushed; on glossy PCBs in perspective compare `veil_check` before/after a lighting change (the veil stays lime/yellow) |
+| `exposure` | `bpr_render.exposure_check(path, scene=sc)` + `bpr_studio.veil_check(view, scene=sc)` + `bpr_render.form_check(view, scene=sc, render=False)` | False Color bands per region (product silhouette from a mask render, its left/centre/right thirds, background); red/white on the product = glare, black/blue = crushed; on glossy PCBs in perspective compare `veil_check` before/after a lighting change (the veil stays lime/yellow); `form` per scene = does the light describe the shape: `modelling` (lit faces / terminator band, per object, ≥ 1.30), plane steps (top and key side brighter than the far side), `contact` (floor beside the lower silhouette / backdrop median, ≤ 0.80; skipped for floating products), a `grey` PNG for the squint test, and `hints` |
 | `compositor` | `bpr_compositor.setup_all(look=…)` | per-scene graph `BPR_COMP_<shot>`; lit LEDs/displays glow from the **Emission pass** (nothing else blooms); `look="auto"` = `doc` for documentation cameras (no vignette/aberration/sharpen, small LED glow) and `clean` for hero shots (glow + 10 % vignette + light sharpen); offer `vivid` (LED star streaks, highlight sparkle, chromatic aberration) for dark/dramatic shots; tell the user what was added and show `bpr_compositor.compare(path)`; re-run after recreating a camera; `references/render.md` (*Compositor finish*) |
 
 Options: `preview_dir` (default `_bpr_preview/` next to the .blend), `look`.
@@ -41,6 +41,21 @@ even with perfect materials.
 5. Compositor: lit LEDs glow softly without blooming the plastic around them; vignette
    not visible as a ring; documentation shots stay clean.
 6. Matches the chosen reference category (compare side by side if the user gave references).
+7. Reads as photographed, not CG — `form.ok` true in the exposure report (or re-run
+   `bpr_render.form_check(scene=sc)` after a change), then the rest of the *Render critique*
+   in `references/light-principles.md` by eye on every hero and detail preview (documentation
+   views: items 1, 4 and 5 only):
+   - greyscale/squint: clear light side, visible **terminator** band on curved parts, shadow
+     side; planes step top > front > far side;
+   - **contact**: the darkest value is the contact line, the cast shadow is crisp at contact and
+     softer away from it (floating shots: lighter and softer with height);
+   - shadows carry colour (fill, material), never dead grey; translucent parts glow in shadow;
+   - one highlight per intended light, on bevels and curves; every hard CAD edge shows a thin
+     highlight line; no cluster of small highlights from minor lights;
+   - dark glossy parts defined by reflections, white parts by shading, plastic speculars white,
+     glass with dark and light edge lines;
+   - highest contrast and hardest edges at the focal point (product or `focus=` feature); the
+     product is the first thing found in a 128 px thumbnail; no near-tangent overlaps.
 
 Report what you changed and show the preview.
 
@@ -56,3 +71,9 @@ Report what you changed and show the preview.
   emission only makes the dot bigger. The glow is a lens/sensor effect: the compositor adds it
   from the Emission pass.
 - Glare, rim veil, light linking and Spread: see `stages/stage.md`.
+- **False Color passes but the render still looks CG** → the numbers say exposure is right, not
+  that light describes form. Typical causes: fill erasing the terminator, a contact shadow too
+  weak (product hovers), grey shadows, untinted-vs-tinted specular mistakes, a rim halo. Work
+  through the critique list above before raising samples or touching the compositor.
+- **Compositing an AO pass over Cycles** doubles occlusion (Cycles already traces it) and looks
+  dirty; fix missing occlusion in geometry (real gaps, product touching the floor) instead.

@@ -48,7 +48,8 @@ blender-product-render/
 ├── scripts/          # bpy modules (bpr_*.py) Claude runs inside Blender
 │                     #   bpr_state (ledger in the .blend) + bpr_phases (resumable phase runner)
 ├── references/       # deeper docs Claude loads on demand (mesh prep, PCB, materials, lighting, camera,
-│                     #   animation, render, Blender 5 notes, visual language, reference index)
+│                     #   animation, render, Blender 5 notes, visual language, reference index,
+│                     #   light principles distilled from "Light for Visual Artists")
 ├── assets/
 │   └── PCB Materials/  # bundled Blender asset library (174 materials) — installed into Blender
 └── evals/            # test prompts + graders (input files not included)

@@ -19,6 +19,28 @@ faces wound inward.
 2. **Colour/finish per part** — the CAD colours are placeholders more often than not.
 3. **Light pipes/windows** — should LEDs glow, and in what colour?
 
+## Physical rules every shader here follows
+
+(From *Light for Visual Artists*, ch. 6–9; the reasons are in `references/light-principles.md`.)
+
+- **Dielectrics** (plastics, paint, mask, glass, rubber): ~4 % specular at normal incidence
+  (IOR 1.45–1.55), everything else diffuse; specular is **never tinted** (Specular Tint stays white).
+  Polishing changes sharpness, not strength.
+- **Metals**: Metallic 1, no diffuse at all; Base Color is the specular colour (gold, copper
+  strongly tinted; nickel, titanium slightly; steel, aluminium, silver near neutral). Roughness
+  blurs the reflection but never makes it diffuse.
+- **Fresnel** stays physical: every smooth surface goes to ~100 % reflection at grazing angles.
+  Where a shader mixes layers with a Fresnel node (the solder-mask gloss coat) it uses the real
+  IOR (1.55); no artistic facing/edge-tint tricks.
+- **Edges catch light**: keep the Bevel node / modifier on every visible CAD edge.
+- **Wet / lacquered look** = darker base colour *and* lower roughness, never roughness alone.
+- **Translucent** plastics, silicone and resin need SSS or transmission so their shadow side
+  stays luminous and saturated; **clear** parts get their look from the environment (black
+  card for edge lines, faint absorption tint for thick parts).
+- **Fuzzy/soft surfaces** (knit, soft-touch, suede) get Sheen.
+- **Imperfections** (roughness variation, faint scuffs, dust) only for macro/detail shots, and
+  only lightly: pristine looks fake up close, dirty looks neglected at catalogue size.
+
 ## Library
 
 | Function | Use | Key parameters |

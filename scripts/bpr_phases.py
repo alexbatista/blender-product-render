@@ -18,7 +18,7 @@ Phases (bpr_state.PHASES) and their steps (`STEPS` below):
               names + coplanar split, smoothing, layer stack, solder, z-fight, Shade Smooth pass
     shading   material library, PCB materials, enclosure materials (asks the process)
     stage     front (asks if unclear), camera, background theme (asks), studio, extra shots
-    lookdev   calibrate_look, exposure/veil check per scene, compositor
+    lookdev   calibrate_look, exposure/veil/form check per scene, compositor
     animate   by hand (bpr_anim), then finish("animate")
     render    asks, then the render queue, then waits for it
 
@@ -603,11 +603,22 @@ def s_exposure(ctx):
         if sc is not None:
             r = R.exposure_check(os.path.join(ctx.preview_dir(), f"fc_{name}.png"), scene=sc)
             v = S.veil_check(r["view"], scene=sc) if r.get("view") else {}
+            # form: does the light describe the shape (terminator, plane steps, contact shadow)?
+            # Reads the view PNG exposure_check just wrote, so it costs ray casts, not a render.
+            try:
+                f = R.form_check(r["view"], scene=sc, render=False) if r.get("view") else {}
+            except Exception as e:  # noqa: BLE001 - a measurement must never fail the phase
+                f = {"ok": None, "error": str(e)}
             w["results"][name] = {"false_color": r.get("false_color"), "view": r.get("view"),
-                                  "hints": r.get("hints"), "veil": {k: v.get(k) for k in ("veiled", "ok") if k in v}}
+                                  "hints": r.get("hints"), "veil": {k: v.get(k) for k in ("veiled", "ok") if k in v},
+                                  "form": {"ok": f.get("ok"), "grey": f.get("grey"), "hints": f.get("hints"),
+                                           "modelling": (f.get("checks") or {}).get("modelling", {}).get("value"),
+                                           "contact": (f.get("checks") or {}).get("contact", {}).get("value"),
+                                           **({"error": f["error"]} if f.get("error") else {})}}
         w["i"] += 1
     return done({"exposure": w["results"],
-                 "look": "open every 'view' and 'false_color' image before calling the phase done"})
+                 "look": "open every 'view', 'false_color' and form 'grey' image before calling the phase done; "
+                         "follow the form hints (references/light-principles.md, Render critique)"})
 
 
 def s_compositor(ctx):
