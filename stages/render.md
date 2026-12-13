@@ -9,6 +9,10 @@
 
 Options: `output_dir` (default `renders/` next to the .blend), `shots`, `parallel`.
 
+The `.blend` copy a render job loads (`_bpr_queue_*.blend` / `_bpr_job_*.blend` in the output
+folder) is deleted when the job ends, crashed or not (`job_status()` → `cleanup`); its log, plan
+and runner are kept. A copy outside the product folder is left and reported.
+
 **Render queue by default**: `render_shots` loads the file once in one background process and
 renders the scenes one after another; a new job is refused while one is running. Rendering
 several scenes in parallel multiplies RAM/VRAM use — only when the user asks for it, and

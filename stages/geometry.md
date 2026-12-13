@@ -36,7 +36,7 @@ run `bpr_parts.find_merged()` and the previews in the open session first when yo
 
 Options/answers: `merged_parts`, `exclude`.
 
-Checkpoint: `<name>_bpr_03_geometry.blend`.
+Working file: `<name>_bpr_03_geometry.blend` (replaces and deletes the previous one).
 
 **After any later geometry edit** (a hand `split_metal`, re-`add_solder`, imported parts) run
 `bpr_mesh.ensure_smooth()` on the edited objects — separated pieces always come out flat.

@@ -35,7 +35,8 @@ that looks photographed:
 - **Rendering** — preview/final/hero/animation modes, AgX looks, GPU auto-detect, a render
   queue in a background process that never freezes your Blender session.
 - **Resumable phases** — the pipeline runs in eight phases you can call one at a time, with
-  progress reports, background runs for heavy steps, checkpoints and state saved in the .blend.
+  progress reports, background runs for heavy steps, one working file (your original is never
+  modified) and state saved in the .blend.
 
 Validated on **Blender 5.2 LTS** (works on 4.2+), Windows, with Cycles/OptiX.
 
@@ -185,10 +186,12 @@ and an ETA, at least every couple of minutes.
 The state of every phase lives inside the file (a text datablock named `BPR_STATE`), so you
 can close Blender, come back tomorrow, or start a new chat and say *"continua de onde parou"*.
 
-- **Checkpoints** — after `prepare`, `organize` and `geometry` a copy is saved next to your file:
-  `<name>_bpr_01_prepare.blend`, `<name>_bpr_02_organize.blend`, `<name>_bpr_03_geometry.blend`.
-  `prepare` and `organize` cannot run twice on the same scene; redoing them reopens the
-  checkpoint saved before them (Claude asks first).
+- **Your file is never modified** — after `prepare`, `organize` and `geometry` the work
+  continues in one working file next to yours (`<name>_bpr_01_prepare.blend`, then
+  `…_02_organize`, `…_03_geometry`); each new one replaces and deletes the previous, together
+  with `.blend1` backups, background-job copies and render-queue copies. The folder holds your
+  original, one working file and the material library. `prepare` and `organize` cannot run
+  twice on the same scene; redoing them starts again from your original (Claude asks first).
 - **Stale phases** — running a phase again marks the later ones as *stale* (e.g. redoing
   `geometry` after `shading`), so they are re-checked instead of trusted.
 - **Hand edits** — if you change the mesh yourself, `status` warns that the model no longer
@@ -198,8 +201,8 @@ can close Blender, come back tomorrow, or start a new chat and say *"continua de
 
 | Path | What |
 |---|---|
-| `<name>_bpr_NN_<phase>.blend` | checkpoints (and `…_partial.blend` when a background phase stopped at a question or an error) |
-| `_bpr_jobs/` | copies, configs and logs of background phases (safe to delete when nothing runs) |
+| `<name>_bpr_NN_<phase>.blend` | the single working file (or `…_partial.blend` when a background phase stopped at a question or an error); superseded ones are deleted |
+| `_bpr_jobs/` | configs and logs of background phases; their `.blend` input copies are deleted once the result is opened |
 | `_bpr_preview/` | look-dev previews: orientation sheet, False Color and view images |
 | `renders/` | final renders (default output folder) |
 
@@ -217,7 +220,7 @@ r = PH.run("geometry")                        # call again while r["status"] == 
 r = PH.run("shading", answers={"process": "fdm"})        # reply to a question (r["ask"])
 job = PH.run_background("organize", answers={"organize": "run"})
 PH.job_status(job)                            # step, done/total, ETA, errors
-PH.open_result(job, confirmed=True)           # open the checkpoint it wrote
+PH.open_result(job, confirmed=True)           # open the working file it wrote (deletes what it supersedes)
 ```
 
 Every step is still a plain function you can call on its own for a targeted fix:

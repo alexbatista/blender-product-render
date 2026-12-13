@@ -1,7 +1,8 @@
 # Phase `organize` — name and structure a raw import
 
 `bpr_phases.run("organize", **options)` — old stage 2a. Requires `prepare`. Not re-runnable
-on one scene: redo it with `bpr_state.restore("organize")` (reopens the prepare checkpoint).
+on one scene: redo it with `bpr_state.restore("organize")`, which reopens the user's original
+file and restarts at `prepare` (superseded working files are not kept).
 
 Raw OBJ/STEP imports arrive with random or no names and no structure. This phase finds each
 board (core/mask stack, own normal, top side) and names layers, copper per layer, vias, THT
@@ -23,7 +24,7 @@ Answers: `organize` (`run` | `skip`), `product_name`, `join_layers`.
 After it: show the report (`boards[].components`, `enclosure_parts`, `review`). It is a first
 pass — the user refines names (rename objects directly; the ledger does not track names).
 
-Checkpoint: `<name>_bpr_02_organize.blend`.
+Working file: `<name>_bpr_02_organize.blend` (replaces and deletes the prepare one).
 
 A file the user organised by hand: answer `skip` (or `bpr_state.skip("organize", "own tree")`);
 the geometry phase then keeps their part names (`name_parts(keep_existing=True)`).

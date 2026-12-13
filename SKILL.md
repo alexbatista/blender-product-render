@@ -120,7 +120,7 @@ r = PH.run("geometry")          # until done, a question, a heavy step, or ~30 s
   session (it would freeze Blender and the MCP connection for minutes or hours). Use
   `run_background(phase, answers={...})`; pass `allow_heavy=True` to `run()` only when the
   user accepts a frozen UI.
-- `done` / `skipped` — report the summary (and the checkpoint), then `r["next"]`.
+- `done` / `skipped` — report the summary (and the working file), then `r["next"]`.
 - `failed` — `error` + `traceback`; fix the cause, `run(phase)` retries from the failed step.
 - `stopped` — a step ended the phase on purpose (e.g. the user said not to render).
 
@@ -135,7 +135,7 @@ PH.job_status(r["job"])         # running, last progress {msg, done, total}, ste
 PH.open_result(r["job"])        # asks for confirmed=True: it replaces the open file
 ```
 
-The job runs the phase on a saved copy in `_bpr_jobs/` and writes the phase's checkpoint
+The job runs the phase on a saved copy in `_bpr_jobs/` and writes the phase's working file
 (`<name>_bpr_NN_<phase>.blend`), or `<name>_bpr_NN_<phase>_partial.blend` when it stopped at a
 question or an error. A background process cannot ask, so pass every answer you already have.
 While it runs, poll `job_status` about once a minute and tell the user the step and ETA; tell
@@ -156,15 +156,40 @@ Blender during a long phase.
   and offer to run it first; `force=True` only when the user confirms the scene is already in
   that state by other means.
 - `redo <phase>` → `run(phase, restart=True)`; for `prepare`/`organize` (not re-runnable on one
-  scene) ask, then `bpr_state.restore(phase, confirmed=True)` reopens the checkpoint before it.
+  scene) ask, then `bpr_state.restore(phase, confirmed=True)` reopens the user's original file
+  and the pipeline restarts at `prepare`. Say so when asking: the current working file, with
+  every later phase, is deleted when the new `prepare` finishes.
 - A request in words maps the same way ("só o shading", "refaz as normais" → geometry).
 
 **Drift.** `status()["drift"]` is set when the product meshes no longer match the fingerprint
 stored by the last geometry phase (someone edited the model by hand). Ask the user what
 changed before trusting the later phases; re-run `geometry` when geometry changed.
 
-**Checkpoints.** prepare, organize and geometry save a copy next to the file when they finish
-(`bpr_state.checkpoints()`); mention the file name in the phase summary.
+**Files: the original plus one working file.** The user's original .blend is never written.
+When prepare, organize and geometry finish, the session continues in
+`<name>_bpr_NN_<phase>.blend` and everything that file supersedes is deleted
+(`bpr_state.checkpoint` → `promote`): the previous working file, its `.blend1`, background-job
+input copies in `_bpr_jobs/`, `_partial` results, and leftovers of this product that the
+ledger no longer records. Render copies (`_bpr_job_*`/`_bpr_queue_*.blend`) are deleted when
+their job ends (`bpr_render.job_status`). At any time the folder holds the original, one
+working file and the material library; logs and JSON are kept. Guards: only `.blend`/`.blend1`
+files inside the product folder (the original's folder), never the original nor the copy that
+holds the user's unsaved work (`files.keep`), never a file a running job reads, and nothing is
+deleted until the new file exists, is not empty and is the one open in the session. A
+background result deletes nothing until `open_result()` opens it. `bpr_state.files()` shows
+the original and the current working file; mention the working file in the phase summary and
+what was deleted (`cleanup.deleted`, `freed_mb`) in one line.
+
+Why: a dense board import is hundreds of MB per copy; a chain of checkpoints, job inputs and
+queue copies filled gigabytes, and a session left on an older file's name overwrote a
+checkpoint with a plain save. The consequence is that an earlier phase is no longer on disk:
+redoing prepare/organize starts from the original (above).
+
+When deleting by hand from a shell that refuses deletions by default (e.g. a sandboxed
+device shell that answers `Operation not permitted`), ask the user once per session for
+delete permission on the product folder, saying it is for superseded working files, then
+delete. Inside Blender (`execute_blender_code`) the policy above runs with Blender's own file
+access and needs no extra permission.
 
 **Files the user organised or prepared by hand.** A file that already has the product
 normalised and named (no ledger yet) can start later: `bpr_state.skip("organize", "own tree")`,
@@ -227,7 +252,8 @@ a module. From a live Blender session, start it with `subprocess.Popen` on
 ## Reference files
 
 - `stages/*.md` — one file per phase: steps, options, questions, pitfalls, manual fallbacks.
-- `scripts/bpr_state.py` — the ledger: phases, requirements, staleness, drift, checkpoints.
+- `scripts/bpr_state.py` — the ledger: phases, requirements, staleness, drift, the original
+  and working files (incremental-file policy: `checkpoint`, `promote`, `discard`, `restore`).
 - `scripts/bpr_phases.py` — the phase runner: steps, batching, questions, background jobs.
 - `scripts/bpr_cleanup.py` — remove the file's own cameras/lights/light cards, reset world,
   colour management, render settings and compositor.

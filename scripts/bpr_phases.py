@@ -8,7 +8,7 @@
     r = PH.run("organize", answers={"organize": "run", "product_name": "SensorHub"})
     job = PH.run_background("geometry")           # heavy phase in a separate Blender process
     PH.job_status(job)                            # step, done/total, ETA, errors
-    PH.open_result(job, confirmed=True)           # open the checkpoint it wrote
+    PH.open_result(job, confirmed=True)           # open the working file it wrote
     PH.continue_()                                # run the next phase in the ledger
 
 Phases (bpr_state.PHASES) and their steps (`STEPS` below):
@@ -39,11 +39,14 @@ Steps that cannot be split (organise, solder, inlays, merged-part search) are fl
 on more than HEAVY_OBJECTS objects run() refuses them in the interactive session (the call
 would block Blender's UI and the MCP connection for minutes or hours) and points to
 run_background(), which runs the phase on a saved copy in a separate Blender process, prints
-BPR_PROGRESS lines that job_status() reads, and writes the phase's checkpoint file.
+BPR_PROGRESS lines that job_status() reads, and writes the phase's working file.
 
-Checkpoints: when prepare, organize or geometry finish, a copy of the file is saved as
-<name>_bpr_<NN>_<phase>.blend next to it (bpr_state.checkpoint). prepare and organize cannot
-run twice on one scene; bpr_state.restore(phase) reopens the checkpoint taken before them.
+Working files: the user's original .blend is never written. When prepare, organize or geometry
+finish, the session continues in <name>_bpr_<NN>_<phase>.blend (bpr_state.checkpoint) and the
+file it supersedes is deleted (bpr_state.promote), so the folder holds the original and one
+working file. Background jobs write their result as a copy and delete nothing; open_result()
+promotes it once the user agreed to open it. prepare and organize cannot run twice on one
+scene; bpr_state.restore(phase) starts again from the original.
 """
 import bpy
 import json
@@ -243,13 +246,17 @@ def s_unsaved(ctx):
         path = ctx.answers.get("save_as") or bpy.data.filepath
         if not path:
             return ask("save_as", "Where should the file be saved?", None, None)
+        ST.set_original(path, ctx.state)                    # the user's work, saved by their choice
         bpy.ops.wm.save_as_mainfile(filepath=path)
         return done({"saved": path})
     if a == "copy":
         base = bpy.data.filepath or os.path.join(tempfile.gettempdir(), "product.blend")
         path = ctx.answers.get("copy_path") or os.path.splitext(base)[0] + "_work.blend"
-        bpy.ops.wm.save_as_mainfile(filepath=path)          # the session continues in the copy
+        # The copy holds the user's unsaved edits: it is protected like the original, never
+        # deleted as a superseded working file.
+        ST.protect(path, ctx.state)
         ctx.state["source"] = ST._source_stem(path)
+        bpy.ops.wm.save_as_mainfile(filepath=path)          # the session continues in the copy
         return done({"working_copy": path})
     return done({"unsaved": "continued"})
 
@@ -828,7 +835,7 @@ def run(phase, budget_s=DEFAULT_BUDGET_S, answers=None, force=False, restart=Fal
     out = {"phase": phase, "status": "done", "steps_done": done_names, "report": ST._compact(last, 1500),
            "active_s": round(e.get("active_s", 0), 1), "seconds": round(time.time() - t_start, 1)}
     if (checkpoint if checkpoint is not None else phase in CHECKPOINT_PHASES) and not background:
-        out["checkpoint"] = ST.checkpoint(phase)
+        out["checkpoint"] = ST.checkpoint(phase, exclude=running_inputs())
     out["next"] = _next_hint(phase, "done", e)
     return out
 
@@ -848,6 +855,17 @@ def continue_(**kw):
     if nxt is None:
         return {"status": "all phases done"}
     return run(nxt, **kw)
+
+
+def running_inputs():
+    """Files in use by running background jobs (phase inputs, render copies): never deleted."""
+    out = [j["job"].get("input") for j in _JOBS if j["proc"].poll() is None]
+    try:
+        import bpr_render as R
+        out += [j.get("blend") for j in R.running_jobs()]
+    except Exception:
+        pass
+    return [p for p in out if p]
 
 
 def status():
@@ -892,12 +910,15 @@ def run_background(phase, answers=None, **params):
     state = ST.load()
     if not state.get("source"):
         state["source"] = ST._source_stem(bpy.data.filepath)
-        ST.save(state)
+    if not state["files"].get("original"):
+        ST.set_original(bpy.data.filepath, state)
     out = ST.checkpoint_path(phase)
-    jobs_dir = os.path.join(os.path.dirname(bpy.data.filepath), "_bpr_jobs")
+    jobs_dir = os.path.join(ST.product_dir(state), "_bpr_jobs")
     os.makedirs(jobs_dir, exist_ok=True)
     stamp = time.strftime("%Y%m%d_%H%M%S")
     src = os.path.join(jobs_dir, f"{state['source']}_{phase}_in_{stamp}.blend")
+    ST.register(src, state)          # the copy's own ledger lists it, so its result supersedes it
+    ST.save(state)
     bpy.ops.wm.save_as_mainfile(filepath=src, copy=True, compress=False)
     cfg = {"scripts": SCRIPTS_DIR, "phase": phase, "params": params, "answers": answers or {}, "out": out}
     cfg_path = os.path.join(jobs_dir, f"{phase}_{stamp}.json")
@@ -924,10 +945,13 @@ def _background_main(cfg):
     while r.get("status") == "running":
         r = run(phase, budget_s=1e9, background=True, checkpoint=False)
     out = cfg["out"]
+    # The result is saved as a copy and deletes nothing: the user's session is still on the
+    # previous working file until open_result() opens this one and promotes it.
     if r.get("status") in ("done", "skipped"):
-        out = ST.checkpoint(phase, directory=os.path.dirname(out))["checkpoint"]
+        out = ST.checkpoint(phase, directory=os.path.dirname(out), background=True)["checkpoint"]
     else:
         out = os.path.splitext(out)[0] + "_partial.blend"
+        ST.stage_working(out)
         bpy.ops.wm.save_as_mainfile(filepath=out, copy=True, compress=False)
     print("BPR_PHASE_RESULT " + json.dumps({"status": r.get("status"), "file": out, "result": r},
                                            default=str), flush=True)
@@ -974,8 +998,10 @@ def job_status(job):
 
 
 def open_result(job, confirmed=False):
-    """Open the file a background phase wrote. Replaces the open file — ask the user first
-    (their session's unsaved edits would be lost): confirmed=True."""
+    """Open the file a background phase wrote and make it the working file: the files it
+    supersedes (the previous working file, the job's input copy) are deleted once it is open.
+    Replaces the open file — ask the user first (their session's unsaved edits would be lost):
+    confirmed=True."""
     s = job_status(job)
     if not s.get("file"):
         return {"opened": False, "reason": "no result file yet", "status": s}
@@ -983,4 +1009,5 @@ def open_result(job, confirmed=False):
         return {"opened": False, "file": s["file"],
                 "reason": "opening replaces the open file: ask the user, then call again with confirmed=True"}
     bpy.ops.wm.open_mainfile(filepath=s["file"])
-    return {"opened": True, "file": s["file"], "status": ST.status()}
+    return {"opened": True, "file": s["file"], "cleanup": ST.promote(s["file"], exclude=running_inputs()),
+            "status": ST.status()}

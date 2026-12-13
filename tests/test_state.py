@@ -187,9 +187,85 @@ def test_background_phase_writes_checkpoint_and_progress():
     assert s["file"] == os.path.join(d, "box_bpr_03_geometry.blend") and os.path.exists(s["file"]), s
     assert "BPR_PROGRESS" in open(r["job"]["log"]).read()
     assert ST.entry("geometry")["status"] == "pending"           # the open file is untouched
+    assert os.path.exists(r["job"]["input"])                      # nothing deleted before opening
     o = PH.open_result(r["job"])
     assert not o["opened"], o                                      # needs the user's OK
-    PH.open_result(r["job"], confirmed=True)
+    o = PH.open_result(r["job"], confirmed=True)
     e = ST.entry("geometry")
     assert e["status"] == "done" and e["checkpoint"] == s["file"], e
     assert ST.next_phase() == "shading"
+    # Promoted: the job input copy is gone, the original stays.
+    assert o["cleanup"]["promoted"], o["cleanup"]
+    assert not os.path.exists(r["job"]["input"]), o["cleanup"]
+    assert os.path.exists(src) and ST.files()["original"] == src
+
+
+def _save_copy(path):
+    bpy.ops.wm.save_as_mainfile(filepath=path, copy=True, compress=False)
+
+
+def test_incremental_working_file():
+    """The original is never written or deleted; each new working file deletes the one it
+    supersedes, registered intermediates, .blend1 backups and unrecorded leftovers of this
+    product, but nothing of another product and nothing outside the product folder."""
+    import os
+    import tempfile
+    d = tempfile.mkdtemp(prefix="bpr_files_")
+    out_dir = tempfile.mkdtemp(prefix="bpr_out_")
+    _box("Case_body", 0.08)
+    orig = os.path.join(d, "prod.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=orig)
+    t_orig = os.path.getmtime(orig)
+    _done("prepare")
+    assert ST.files()["original"] == orig
+    c = ST.checkpoint("prepare")
+    p1 = os.path.join(d, "prod_bpr_01_prepare.blend")
+    assert c["checkpoint"] == p1 and bpy.data.filepath == p1, c   # the session left the original
+    assert c["cleanup"]["promoted"] and not c["cleanup"]["deleted"], c
+
+    # intermediates: a registered job input, an unrecorded partial (crash leftover), another
+    # product's working file, and a registered file outside the product folder
+    jobs = os.path.join(d, "_bpr_jobs")
+    os.makedirs(jobs)
+    job_in = os.path.join(jobs, "prod_geometry_in_20260101_000000.blend")
+    partial = os.path.join(d, "prod_bpr_02_organize_partial.blend")
+    other = os.path.join(d, "other_bpr_01_prepare.blend")
+    outside = os.path.join(out_dir, "_bpr_queue_20260101_000000.blend")
+    for p in (job_in, partial, other, outside):
+        _save_copy(p)
+    ST.register(job_in)
+    ST.register(outside)
+    _box("Case_lid", 0.08, (0, 0, 0.081))
+    ST.skip("organize", "test")
+    _done("geometry")
+    c = ST.checkpoint("geometry")
+    p3 = os.path.join(d, "prod_bpr_03_geometry.blend")
+    cl = c["cleanup"]
+    assert bpy.data.filepath == p3 and cl["promoted"], c
+    for gone in (p1, job_in, partial):
+        assert not os.path.exists(gone), (gone, cl)
+    for kept in (orig, other, outside, p3):
+        assert os.path.exists(kept), (kept, cl)
+    assert any(k["path"] == outside and "outside" in k["reason"] for k in cl["kept"]), cl
+    assert os.path.getmtime(orig) == t_orig                         # never written
+    assert sorted(f for f in os.listdir(d) if f.endswith((".blend", ".blend1"))) == \
+        ["other_bpr_01_prepare.blend", "prod.blend", "prod_bpr_03_geometry.blend"]
+
+    # a plain save over the working file leaves a .blend1; the next promotion removes it
+    bpy.ops.wm.save_mainfile()
+    assert os.path.exists(p3 + "1")
+    c = ST.checkpoint("geometry")
+    assert not os.path.exists(p3 + "1") and os.path.exists(p3), c
+
+    # promote refuses a file that is not the open one, and deletes nothing
+    r = ST.promote(orig)
+    assert not r["promoted"] and os.path.exists(orig), r
+    # discard never removes the original
+    r = ST.discard([orig])
+    assert os.path.exists(orig) and r["kept"][0]["reason"].startswith("protected"), r
+
+    # redo prepare/organize = start again from the original
+    r = ST.restore("organize")
+    assert not r["restored"] and r["path"] == orig, r
+    r = ST.restore("organize", confirmed=True)
+    assert r["restored"] and bpy.data.filepath == orig, r

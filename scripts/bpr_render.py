@@ -214,6 +214,16 @@ def job_status(job):
     rep = {"finished": "Blender quit" in txt, "saved": saved[-5:], "n_saved": len(saved),
            "last": (prog[-1] if prog else (lines[-1] if lines else ""))[-200:],
            "errors": [l for l in lines if "Error" in l or "Traceback" in l][-5:]}
+    proc = next((x["proc"] for x in _JOBS if x["job"] is job or x["job"].get("pid") == job.get("pid")), None)
+    if proc is not None and proc.poll() is not None:
+        rep["finished"] = True                      # also a crash, which never logs "Blender quit"
+    if (rep["finished"] and job.get("blend") and os.path.exists(job["blend"])
+            and os.path.basename(job["blend"]).startswith("_bpr_")):
+        # The render copy the skill wrote (_bpr_job_*/_bpr_queue_*; a blend_copy path passed by
+        # the caller is left alone) is an intermediate: delete it once no running job reads it.
+        import bpr_state as ST
+        busy = [j.get("blend") for j in running_jobs()]
+        rep["cleanup"] = ST.discard([job["blend"]], exclude=busy)
     if job.get("queue"):
         done = [l.split(" ", 1)[1] for l in lines if l.startswith("BPR_SCENE_DONE ")]
         cur = [l.split(" ", 1)[1] for l in lines if l.startswith("BPR_SCENE_START ")]
