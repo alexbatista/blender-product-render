@@ -6,9 +6,9 @@ it touches no geometry, so only look-dev and render become stale.
 
 | Step | Call | Notes |
 |---|---|---|
-| `ask` | — | **ASK** (`key: process`) when there is an enclosure: injection-moulded, FDM or SLA; colours/finishes per part can come as `overrides={source name: …}` (see `bpr_materials.assign_from_source_names`). Skipped when `process=` was given |
+| `ask` | — | **ASK** (`key: process`) when there is an enclosure: injection-moulded, FDM or SLA; colours/finishes per part can come as `overrides={source name: …}` (see `bpr_materials.assign_from_source_names`). With boards, the same question also asks the **solder-mask finish** — pass both at once (`answers={"process": …, "mask_finish": …}`); boards alone, or `mask_finish` still missing → **ASK** (`key: mask_finish`: `glossy` mirrors the key and the sweep, `satin`, `matte` shows the mask colour from every angle; default `glossy`). Each question is skipped when its option was given |
 | `library` | `bpr_library.ensure_installed()` | |
-| `pcb_materials` | `bpr_pcb.assign_materials(board, finish, mask, mask_finish, silk)` | defaults ENIG / green / glossy / white; every material slot of a joined part is shaded by its own family |
+| `pcb_materials` | `bpr_pcb.assign_materials(board, finish, mask, mask_finish, silk)` | defaults ENIG / green / white, `mask_finish` from the question; every material slot of a joined part is shaded by its own family; then `orient_board_shaders()` makes thickness-direction shaders (FR4 edge lamination) follow each board's normal (`board_axis` in the report; `references/pcb.md`) |
 | `enclosure_materials` | `bpr_materials.assign_from_source_names(enclosure, overrides, process, inlay)` | returns the table `library <key> (ΔE …)` or `built` per material — show it to the user |
 
 Options/answers: `process` (`injection` | `fdm` | `sla`), `overrides`, `inlay` (`ink` default,

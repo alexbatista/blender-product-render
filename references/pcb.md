@@ -159,10 +159,36 @@ The metal goes into `<name>_METAL` (`bpr_class=COMPONENT`, metal `bpr_family`), 
 ## Layer stack fix (the black lines)
 
 Coincident faces make Cycles pick a different surface per sample → black/stripy lines.
-`fix_layer_stack()` enforces, per side: copper < pads (+3 µm) < mask (≥ +10 µm over the highest
-copper/pad) < silk (≥ +8 µm over mask) < components (seated +12 µm above the top-most flat layer
-if their bottom lies within the mask−80 µm … silk+5 µm window). Deeper (through-hole) or
-higher (stand-off) bodies are untouched. At 85 mm/30 cm a 12 µm lift is ~0.01 px.
+`fix_layer_stack()` enforces, per board and per side: copper < pads (≥ highest copper + 3 µm)
+< mask (≥ +10 µm over the highest copper/pad) < silk (≥ +8 µm over mask) < components (seated
++12 µm above the top-most flat layer if their bottom lies within the mask−80 µm … silk+5 µm
+window). Deeper (through-hole) or higher (stand-off) bodies are untouched. At 85 mm/30 cm a
+12 µm lift is ~0.01 px.
+
+**Along the board normal, one board at a time.** `bpr_pcb.board_frames()` groups the objects by
+`bpr_board` (one group when untagged), builds each board's frame from its cores
+(`bpr_organize.Board`: normal snapped to a world axis when the board lies along one, PCA when
+tilted) and orients the normal towards the `T` side. Heights are vertex distances along that
+normal; moves translate along it. Two failures this prevents on products with vertical boards:
+world-Z "heights" equal the board's in-plane extent, so the silk was pushed tens of mm off the
+board; and one board's mask height was taken as the reference for another board's silk.
+
+**Pads relative to the copper.** EDA exports give pads the thickness of the copper they sit
+on, so a pad is level with the pour around it. Pads, test points, fiducials and vias are placed
+at the highest copper of their side + 3 µm, not lifted by a fixed step: a step taken along the
+wrong axis (or applied twice) leaves the pad level with the pour, and ENIG gold alternates with
+copper-under-mask per sample — speckled pads in every render. A pad already above that level is
+not moved, so the fix is idempotent. Regression: `tests/test_pcb_frames.py` (a board rotated 90°
+about X next to a flat one).
+
+**Orientation-dependent shaders.** Layered PCB shaders read the thickness direction from Object
+coordinates — the FR4 edge lamination is `Texture Coordinate.Object → Separate XYZ.Z` — so on a
+vertical board the stripes run across the edge. `assign_materials` ends with
+`orient_board_shaders()`: it stores the board normal in object space as the object property
+`bpr_board_normal` (scaled M3ᵀ·n, so the dot product is the world distance along the normal) and
+rewires each such material once to `dot(Object, Attribute(bpr_board_normal))`. One material then
+serves every orientation (no per-axis copies); objects without the property fall back to Object
+Z. Components are skipped (their materials may be shared with the enclosure).
 
 ## Coplanar validation (after the layer fix — always)
 

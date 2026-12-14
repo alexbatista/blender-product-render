@@ -479,13 +479,28 @@ def s_ensure_smooth(ctx):
 # ------------------------------------------------------------------ shading
 
 def s_shading_ask(ctx):
-    enc = ctx.enclosure()
-    if enc and ctx.opt("process") is None:
-        return ask("process", "How is the enclosure made? (decides the plastic texture)",
-                   ["injection", "fdm", "sla"], "injection",
-                   note="also accepted: colours/finishes per part as overrides={source name: ...}; "
-                        "PCB: mask, mask_finish, finish, silk (defaults green / glossy / ENIG / white)")
-    return done({"process": ctx.opt("process"), "enclosure_parts": len(enc)})
+    """The two shading choices that change the look most and cannot be read from the file: how
+    the enclosure is made (plastic texture) and the solder-mask finish. A glossy mask mirrors
+    the key and the sweep (milky or grey-green at grazing angles), a matte one shows its
+    colour from every side; users pick either, so it is asked rather than defaulted."""
+    enc, pcb = ctx.enclosure(), ctx.pcb()
+    need_proc = bool(enc) and ctx.opt("process") is None
+    need_mask = bool(pcb) and ctx.opt("mask_finish") is None
+    if need_proc:
+        q = "How is the enclosure made? (decides the plastic texture)"
+        if need_mask:
+            q += " And the solder-mask finish of the boards: glossy, satin or matte?"
+        return ask("process", q, ["injection", "fdm", "sla"], "injection",
+                   note=("answer both at once: answers={'process': ..., 'mask_finish': 'glossy'|'satin'|'matte'} "
+                         "(default glossy); " if need_mask else "")
+                   + "also accepted: colours/finishes per part as overrides={source name: ...}; "
+                     "PCB: mask, finish, silk (defaults green / ENIG / white)")
+    if need_mask:
+        return ask("mask_finish", "Solder-mask finish of the boards: glossy (mirrors the lights), satin, "
+                   "or matte (colour reads from every angle)?", ["glossy", "satin", "matte"], "glossy",
+                   note="also accepted: mask colour (mask=green|black|blue|red|white|...), finish (ENIG|HASL|...), silk")
+    return done({"process": ctx.opt("process"), "mask_finish": ctx.opt("mask_finish") if pcb else None,
+                 "enclosure_parts": len(enc), "board_parts": len(pcb)})
 
 
 def s_library(ctx):

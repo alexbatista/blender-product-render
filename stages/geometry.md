@@ -22,7 +22,7 @@ Board objects and enclosure objects are told apart by the organize tags (`bpr_bo
 | `enclosure_coplanar` | `bpr_import.separate_coplanar` | | lifts coplanar enclosure faces by µm along the face normal |
 | `smooth` | `bpr_mesh.smooth` | ✓ | modifier stack per object (all `BPR_*`); CAD-triangulated meshes are dissolved (0.5°) before any Bevel and every Bevel is extent-guarded; collects the objects the shading audit flags |
 | `fix_shading` | `bpr_mesh.fix_shading(failing)` | | **measure, don't assume**: escalates only the failing objects (Weighted Normal → sharp borders → dissolve → Bevel; never Remesh); look at `bpr_mesh.shading_diagnostic(path)` (MatCap) of anything still failing |
-| `layer_stack` | `bpr_pcb.fix_layer_stack` | | boards: copper < pads < mask < silk < components with µm gaps |
+| `layer_stack` | `bpr_pcb.fix_layer_stack` | | boards, each along its own normal (vertical boards included): copper < pads (copper + 3 µm) < mask < silk < components with µm gaps; idempotent; report `boards` (normal, moves per board); `references/pcb.md` |
 | `solder` | `bpr_pcb.add_solder` | | boards: smooth mounds with a Subdivision modifier (look at one joint in a macro preview) |
 | `zfight` | loop `bpr_zfight.resolve()` | loop | until `clean` or not `more` (max 40 calls): exact scan for visible overlaps that remain (silk corners, shared outline edges, pad vs pour, sub-bodies) + automatic stagger/shrink + targeted pass |
 | `zfight_scan` | `bpr_zfight.scan()` | | **report the final scan**; survivors → `check_camera(at_mm)` + macro preview + manual fix; `references/pcb.md` |

@@ -1,6 +1,8 @@
 """PCB pipeline: classify → materials → layer-stack fix → solder fillets → organise/join.
 
-Run after bpr_normalize (board flat, top side +Z, metres):
+Boards may lie in any orientation (a flat board after bpr_normalize, or vertical boards inside a
+product): geometry fixes and orientation-dependent shaders work along each board's own normal
+(board_frames). Typical order:
 
     import bpr_pcb as P
     rep = P.classify()                       # tags every object, returns a summary + component colour table
@@ -351,87 +353,254 @@ def assign_materials(target=None, finish="ENIG", mask="green", mask_finish="glos
     sc = bpy.context.scene
     if hasattr(sc, "cycles"):
         sc.cycles.transparent_max_bounces = max(sc.cycles.transparent_max_bounces, 16)
-    return U.report(assigned=stats, tented_vias=tented, finish=finish, mask=f"{mask}/{mask_finish}")
+    orient = orient_board_shaders(objs)
+    return U.report(assigned=stats, tented_vias=tented, finish=finish, mask=f"{mask}/{mask_finish}",
+                    board_axis={k: orient.get(k) for k in ("objects", "materials")})
+
+
+# ----------------------------------------------------------------- board frames
+
+def _world_co(o):
+    """World vertex positions of a mesh object as an (N,3) array."""
+    import numpy as np
+    co = U.mesh_coords(o.data)
+    m = np.array(o.matrix_world)
+    return co @ m[:3, :3].T + m[:3, 3]
+
+
+def board_frames(objs):
+    """[(frame, objects)] — one entry per board among `objs`, each with its own frame.
+
+    Boards are told apart by the `bpr_board` tag (bpr_organize); untagged objects (a single
+    board classified by classify()) form one group. The frame is bpr_organize.Board built from
+    the group's cores (masks when there is no core): `frame.n` is the board normal — snapped to
+    a world axis when the board lies along one, from PCA otherwise — oriented towards the `T`
+    side (the mean position of the T-tagged objects lies on +n). Everything in PCB code that
+    means "up", "outer" or "thickness" is measured along `frame.n`, never along world Z:
+    boards inside a product are often vertical, and a world-Z rule moves their layers sideways.
+    """
+    import numpy as np
+    from bpr_organize import Board
+    groups = {}
+    for o in objs:
+        if o.type == "MESH" and o.get("bpr_class") and len(o.data.vertices):
+            groups.setdefault(o.get("bpr_board") or "", []).append(o)
+    out = []
+    for key, grp in groups.items():
+        cores = [o for o in grp if o["bpr_class"] == "CORE"] or [o for o in grp if o["bpr_class"] == "MASK"]
+        if not cores:
+            continue
+        fr = Board(cores)
+        fr.name = key or None
+
+        def mean_d(side):
+            d = [float((_world_co(o).mean(0) - fr.center) @ fr.n) for o in grp if o.get("bpr_side") == side]
+            return float(np.mean(d)) if d else None
+        t, b = mean_d("T"), mean_d("B")
+        if t is not None and b is not None:
+            flip = t < b
+        elif t is not None or b is not None:
+            flip = (t if t is not None else -b) < 0
+        else:
+            flip = fr.n[2] < 0
+        if flip:
+            fr.n, fr.a2 = -fr.n, -fr.a2
+            fr.dmin, fr.dmax = -fr.dmax, -fr.dmin
+        out.append((fr, grp))
+    return out
+
+
+def _span(o, fr):
+    """(min, max) of the object's vertices along the board normal, from the board centre."""
+    d = (_world_co(o) - fr.center) @ fr.n
+    return float(d.min()), float(d.max())
+
+
+def _move_along(o, fr, dist):
+    """Translate an object by `dist` metres along the board normal (parented objects too)."""
+    o.matrix_world = Matrix.Translation(Vector(tuple(fr.n * dist))) @ o.matrix_world
 
 
 # ----------------------------------------------------------------- layer stack / coplanar fix
 
-def _zrange(o):
-    bi = U.bbox_info([o])
-    return bi["min"].z, bi["max"].z
-
-
-def _translate(o, dz):
-    o.location.z += dz
-
-
 def fix_layer_stack(target=None, pad_lift_um=3.0, mask_gap_um=10.0, silk_gap_um=8.0,
                     comp_clear_um=12.0, comp_window_um=80.0):
-    """Enforce copper < pads < mask < silk < components with µm gaps on both sides.
+    """Enforce copper < pads < mask < silk < components with µm gaps, per board and per side.
 
-    Components: a body whose bottom lies inside [mask - window, silk + 5 µm] is seated on the
-    top-most flat layer (+comp_clear). Bodies sunk deeper (through-hole) or standing higher
-    (stand-offs) are left alone. Returns every move so the user can audit it.
+    Every measurement and every move is along each board's own normal (board_frames), and the
+    reference heights of one board never come from another board's objects. Rules, with
+    "height" = distance along the outward normal of the side:
+    - pads, test points, fiducials and vias sit at least `pad_lift_um` above the highest copper
+      of that side. They are placed relative to the copper, not lifted by a fixed step: EDA
+      exports give pads the copper's own thickness, so a pad level with the pour stays level
+      with it after a relative lift on a board whose normal is not the axis of the step
+      (ENIG gold and copper-under-mask then alternate per sample: speckled pads). A pad already
+      above the threshold is not moved, so the call is idempotent.
+    - mask at least `mask_gap_um` above the highest copper/pad; silk at least `silk_gap_um`
+      above the mask (whole layers move, so their own coplanar pieces stay coplanar —
+      bpr_zfight resolves those).
+    - a component whose bottom lies in [mask − window, top flat + 5 µm] is seated on the top
+      flat layer + `comp_clear_um`; bodies sunk deeper (through-hole) or standing higher
+      (stand-offs) are left alone.
+    Returns the moves per board.
     """
     um = 1e-6
+    tol = 0.05 * um
     U.refresh()
     objs = [o for o in U.resolve_objects(target) if o.type == "MESH" and o.get("bpr_class")]
-    moves = {"pads": 0, "mask": 0, "silk": 0, "components": 0}
-    for side, sgn in (("T", 1.0), ("B", -1.0)):
-        S = [o for o in objs if o.get("bpr_side") == side]
-        if not S:
-            continue
-        def outer(o):           # outward-most z of an object on this side
-            lo, hi = _zrange(o)
-            return hi if sgn > 0 else lo
-        def inner(o):
-            lo, hi = _zrange(o)
-            return lo if sgn > 0 else hi
-        copper = [o for o in S if o["bpr_class"] == "COPPER"]
-        pads = [o for o in S if o["bpr_class"] in ("PAD", "TESTPOINT", "FIDUCIAL", "VIA")]
-        mask = [o for o in S if o["bpr_class"] == "MASK"]
-        silk = [o for o in S if o["bpr_class"] == "SILK"]
-        comps = [o for o in S if o["bpr_class"] == "COMPONENT"]
-        cu_top = max((outer(o) * sgn for o in copper), default=None)
-        for o in pads:
-            _translate(o, sgn * pad_lift_um * um); moves["pads"] += 1
-        U.refresh()
-        pad_top = max((outer(o) * sgn for o in pads), default=cu_top)
-        refs = [x for x in (cu_top, pad_top) if x is not None]
-        ref = max(refs) if refs else None
-        mask_z = None
-        if mask:
-            mask_z = max(outer(o) * sgn for o in mask)
-            if ref is not None and mask_z < ref + mask_gap_um * um:
-                dz = ref + mask_gap_um * um - mask_z
-                for o in mask:
-                    _translate(o, sgn * dz)
-                mask_z += dz; moves["mask"] += len(mask)
-                U.refresh()
-        silk_z = None
-        if silk:
-            silk_lo = min(inner(o) * sgn for o in silk)
-            if mask_z is not None and silk_lo < mask_z + silk_gap_um * um:
-                dz = mask_z + silk_gap_um * um - silk_lo
-                for o in silk:
-                    _translate(o, sgn * dz)
-                moves["silk"] += len(silk)
-                U.refresh()
-            silk_z = max(outer(o) * sgn for o in silk)
-        flats = [x for x in (mask_z, silk_z, ref) if x is not None]
-        if not flats:
-            continue
-        top_flat = max(flats)
-        lo_win = (mask_z if mask_z is not None else top_flat) - comp_window_um * um
-        hi_win = top_flat + 5 * um
-        for o in comps:
-            b = inner(o) * sgn
-            if lo_win <= b <= hi_win + comp_clear_um * um * 0.5:
-                target_b = top_flat + comp_clear_um * um
-                if b < target_b:
-                    _translate(o, sgn * (target_b - b)); moves["components"] += 1
+    total = {"pads": 0, "mask": 0, "silk": 0, "components": 0}
+    boards = []
+    for fr, grp in board_frames(objs):
+        moves = {"pads": 0, "mask": 0, "silk": 0, "components": 0}
+        for side, sgn in (("T", 1.0), ("B", -1.0)):
+            S = [o for o in grp if o.get("bpr_side") == side]
+            if not S:
+                continue
+
+            def outer(o):       # outward-most height of an object on this side
+                lo, hi = _span(o, fr)
+                return hi if sgn > 0 else -lo
+
+            def inner(o):
+                lo, hi = _span(o, fr)
+                return lo if sgn > 0 else -hi
+
+            def lift(o, dist):
+                _move_along(o, fr, sgn * dist)
+
+            copper = [o for o in S if o["bpr_class"] == "COPPER"]
+            pads = [o for o in S if o["bpr_class"] in ("PAD", "TESTPOINT", "FIDUCIAL", "VIA")]
+            mask = [o for o in S if o["bpr_class"] == "MASK"]
+            silk = [o for o in S if o["bpr_class"] == "SILK"]
+            comps = [o for o in S if o["bpr_class"] == "COMPONENT"]
+            cu_top = max((outer(o) for o in copper), default=None)
+            if cu_top is not None:
+                want = cu_top + pad_lift_um * um
+                for o in pads:
+                    h = outer(o)
+                    if h < want - tol:
+                        lift(o, want - h)
+                        moves["pads"] += 1
+            pad_top = max((outer(o) for o in pads), default=None)
+            refs = [x for x in (cu_top, pad_top) if x is not None]
+            ref = max(refs) if refs else None
+            mask_z = None
+            if mask:
+                mask_z = max(outer(o) for o in mask)
+                if ref is not None and mask_z < ref + mask_gap_um * um - tol:
+                    dz = ref + mask_gap_um * um - mask_z
+                    for o in mask:
+                        lift(o, dz)
+                    mask_z += dz
+                    moves["mask"] += len(mask)
+            silk_z = None
+            if silk:
+                silk_lo = min(inner(o) for o in silk)
+                if mask_z is not None and silk_lo < mask_z + silk_gap_um * um - tol:
+                    dz = mask_z + silk_gap_um * um - silk_lo
+                    for o in silk:
+                        lift(o, dz)
+                    moves["silk"] += len(silk)
+                silk_z = max(outer(o) for o in silk)
+            flats = [x for x in (mask_z, silk_z, ref) if x is not None]
+            if not flats:
+                continue
+            top_flat = max(flats)
+            lo_win = (mask_z if mask_z is not None else top_flat) - comp_window_um * um
+            hi_win = top_flat + 5 * um
+            for o in comps:
+                b = inner(o)
+                if lo_win <= b <= hi_win + comp_clear_um * um * 0.5:
+                    target_b = top_flat + comp_clear_um * um
+                    if b < target_b - tol:
+                        lift(o, target_b - b)
+                        moves["components"] += 1
+        for k in total:
+            total[k] += moves[k]
+        boards.append({"board": fr.name or "board", "normal": [round(float(x), 4) for x in fr.n], "moves": moves})
     U.refresh()
-    return U.report(moves=moves)
+    return U.report(moves=total, boards=boards)
+
+
+# ----------------------------------------------------------------- orientation-dependent shaders
+
+BOARD_NORMAL_PROP = "bpr_board_normal"
+
+
+def _object_normal(o, fr):
+    """Board normal in the object's own space, scaled so that dot(Object coords, it) is the
+    world distance along the normal (M3ᵀ·n: Object texture coordinates are pre-transform)."""
+    m3 = o.matrix_world.to_3x3()
+    return m3.transposed() @ Vector(tuple(fr.n))
+
+
+def orient_board_shaders(objs):
+    """Make shaders that read "across the board" follow each board's normal.
+
+    Library and built PCB shaders that layer along the thickness (FR4 edge lamination, weave)
+    take Object Z (Texture Coordinate.Object → Separate XYZ.Z), i.e. they assume a flat board.
+    On a vertical board the stripes then run across the edge instead of along it. This writes
+    the board normal in object space to the object property `bpr_board_normal` and rewires, in
+    each material used by the board's non-component objects, every Separate XYZ.Z fed by
+    Object coordinates into dot(Object, Attribute(bpr_board_normal)). One material serves every
+    orientation (no per-axis copies), and objects without the property fall back to Object Z,
+    so the same material is still right on flat boards and on anything else that uses it.
+    The property is in object space: it stays right when the object or a collection instance
+    of it is moved or rotated; re-run after applying rotation to the mesh data."""
+    tagged, rewired = 0, []
+    for fr, grp in board_frames(objs):
+        for o in grp:
+            if o["bpr_class"] == "COMPONENT":
+                continue
+            o[BOARD_NORMAL_PROP] = list(_object_normal(o, fr))
+            tagged += 1
+            for slot in o.material_slots:
+                mat = slot.material
+                if mat is not None and mat.use_nodes and _rewire_object_z(mat):
+                    rewired.append(mat.name)
+    return U.report(objects=tagged, materials=sorted(set(rewired)))
+
+
+def _rewire_object_z(mat):
+    """Replace Object-Z reads in `mat` by the distance along bpr_board_normal. True when
+    something was rewired (already-rewired materials are left as they are)."""
+    nt = mat.node_tree
+    if mat.get("bpr_board_axis"):
+        return False
+    seps = []
+    for n in nt.nodes:
+        if n.bl_idname != "ShaderNodeSeparateXYZ" or not n.inputs[0].is_linked:
+            continue
+        lk = n.inputs[0].links[0]
+        if lk.from_node.bl_idname == "ShaderNodeTexCoord" and lk.from_socket.name == "Object" \
+                and n.outputs["Z"].is_linked:
+            seps.append((n, lk.from_node))
+    if not seps:
+        return False
+    for sep, tc in seps:
+        x, y = sep.location
+        attr = U.node(nt, "ShaderNodeAttribute", (x - 200, y - 220))
+        attr.attribute_type = "OBJECT"
+        attr.attribute_name = BOARD_NORMAL_PROP
+        # fallback for objects without the property: (0,0,0) → +Z
+        ln = U.node(nt, "ShaderNodeVectorMath", (x, y - 380)); ln.operation = "LENGTH"
+        U.link(nt, attr, "Vector", ln, 0)
+        none = U.node(nt, "ShaderNodeMath", (x + 160, y - 380)); none.operation = "LESS_THAN"
+        none.inputs[1].default_value = 1e-9
+        U.link(nt, ln, "Value", none, 0)
+        zfb = U.node(nt, "ShaderNodeVectorMath", (x + 320, y - 380)); zfb.operation = "SCALE"
+        zfb.inputs[0].default_value = (0.0, 0.0, 1.0)
+        U.link(nt, none, 0, zfb, "Scale")
+        axis = U.node(nt, "ShaderNodeVectorMath", (x + 480, y - 300)); axis.operation = "ADD"
+        U.link(nt, attr, "Vector", axis, 0)
+        U.link(nt, zfb, "Vector", axis, 1)
+        dot = U.node(nt, "ShaderNodeVectorMath", (x + 640, y - 220)); dot.operation = "DOT_PRODUCT"
+        U.link(nt, tc, "Object", dot, 0)
+        U.link(nt, axis, "Vector", dot, 1)
+        for lk in list(sep.outputs["Z"].links):
+            nt.links.new(dot.outputs["Value"], lk.to_socket)
+    mat["bpr_board_axis"] = 1
+    return True
 
 
 # ----------------------------------------------------------------- solder
